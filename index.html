@@ -89,14 +89,35 @@
   .brand-info { min-width: 0; }
   .brand h1 { font-size: 17.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .brand p { font-size: 11.5px; color: var(--text2); font-weight: 500; }
-  .header-actions { display: flex; gap: 6px; }
+  .header-actions { display: flex; gap: 6px; align-items: center; }
   .icon-btn {
     width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--border);
     background: var(--solid); color: var(--text); cursor: pointer; font-size: 17px;
     display: inline-flex; align-items: center; justify-content: center;
-    transition: all 0.2s ease;
+    transition: all 0.2s ease; flex-shrink: 0;
   }
   .icon-btn:hover { border-color: var(--primary); color: var(--primary); }
+
+  /* Install Button */
+  .install-btn {
+    border: 1px solid var(--border);
+    background: linear-gradient(135deg, var(--primary), var(--primary2));
+    color: #fff;
+    border-radius: 12px;
+    padding: 9px 13px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(5, 150, 105, 0.3);
+    white-space: nowrap;
+    min-height: 42px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.15s ease;
+  }
+  .install-btn:active { transform: translateY(1px); }
 
   /* Warning Banner */
   .warn-banner {
@@ -280,6 +301,10 @@
     .profit-banner .amount { font-size: 25px; }
     .partner-split { grid-template-columns: 1fr 1fr; }
   }
+  @media(max-width: 420px) {
+    .install-btn { padding: 8px 10px; font-size: 11px; }
+    .brand h1 { font-size: 15.5px; }
+  }
 </style>
 </head>
 <body>
@@ -295,6 +320,7 @@
     <div class="header-actions">
       <button class="icon-btn" id="settingsBtn" title="সেটিংস" aria-label="Settings">⚙️</button>
       <button class="icon-btn" id="themeBtn" title="থিম" aria-label="Switch theme">🌙</button>
+      <button class="install-btn" id="installAppBtn" type="button" aria-label="Install App">⬇ Install</button>
     </div>
   </header>
 
@@ -971,6 +997,37 @@
     settingsModal.classList.remove("open");
     renderDashboard(); renderReport();
     toast("✅ সেটিংস সেভ হয়েছে");
+  });
+
+  // ---------- PWA Install Experience ----------
+  let deferredInstallPrompt = null;
+  const installAppBtn = $("installAppBtn");
+  const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  if (isStandalone && installAppBtn) installAppBtn.hidden = true;
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    if (installAppBtn) installAppBtn.hidden = false;
+  });
+
+  if (installAppBtn) {
+    installAppBtn.addEventListener("click", async () => {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        toast(choice && choice.outcome === "accepted" ? "✅ অ্যাপ ইনস্টল হয়েছে!" : "ইনস্টল বাতিল করা হয়েছে");
+        deferredInstallPrompt = null;
+        installAppBtn.hidden = true;
+        return;
+      }
+      toast("ইনস্টল করতে ব্রাউজারের মেনু (⋮) থেকে 'Add to Home Screen' সিলেক্ট করুন");
+    });
+  }
+
+  window.addEventListener("appinstalled", () => {
+    if (installAppBtn) installAppBtn.hidden = true;
+    toast("🎉 মুনিরিয়া এন্টারপ্রাইজ ইনস্টল হয়েছে!");
   });
 
   const today = todayStr();
