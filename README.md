@@ -173,7 +173,7 @@ Partner names can be customized via Settings.
 
 **N4YEEM**
 
-10th Grade Student · Web Developer · Aspiring Computer Science Student (Italy / Germany)
+10th Grade Student · Web Developer · Aspiring Computer Science Student.
 
 - 💡 Passionate about web development, AI, and building practical digital solutions
 - 🌐 GitHub: [@Nayeem9official](https://github.com/Nayeem9official)
