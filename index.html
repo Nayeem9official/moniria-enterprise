@@ -56,7 +56,7 @@
     background-attachment: fixed;
     color: var(--text);
     min-height: 100vh;
-    padding: 14px 12px 48px;
+    padding: 14px 12px 90px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -142,12 +142,11 @@
     white-space: nowrap;
   }
 
-  /* Tabs */
+  /* Top Tabs (Desktop) */
   .tabs {
     display: flex; gap: 6px; overflow-x: auto; padding: 5px;
     background: var(--card); border: 1px solid var(--border); border-radius: 15px;
     scrollbar-width: none; box-shadow: var(--shadow);
-    position: sticky; top: 6px; z-index: 50;
   }
   .tabs::-webkit-scrollbar { display: none; }
   .tab-btn {
@@ -156,6 +155,31 @@
     font-family: inherit; cursor: pointer; white-space: nowrap; transition: all 0.2s ease;
   }
   .tab-btn.active { background: linear-gradient(135deg, var(--primary), var(--primary2)); color: #fff; box-shadow: 0 4px 12px rgba(5, 150, 105, 0.3); }
+
+  /* Bottom Nav (Mobile) */
+  .bottom-nav {
+    display: none;
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 60;
+    background: var(--card); backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-top: 1px solid var(--border);
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.1);
+  }
+  .bottom-nav-inner {
+    display: flex; justify-content: space-around; align-items: center;
+    max-width: 780px; margin: 0 auto;
+  }
+  .bnav-btn {
+    border: none; background: transparent; color: var(--text2);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; padding: 6px 8px; border-radius: 10px;
+    font-family: inherit; font-size: 10.5px; font-weight: 700; cursor: pointer;
+    flex: 1; min-width: 0; transition: all 0.2s ease;
+  }
+  .bnav-btn .bnav-icon { font-size: 19px; line-height: 1; }
+  .bnav-btn.active { color: var(--primary); background: rgba(5,150,105,0.12); }
+  [data-theme="dark"] .bnav-btn.active { background: rgba(16,185,129,0.18); }
 
   /* Cards */
   .card {
@@ -341,7 +365,7 @@
   .modal h3 { font-size: 16.5px; font-weight: 800; margin-bottom: 14px; }
 
   .toast {
-    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(20px);
+    position: fixed; bottom: 84px; left: 50%; transform: translateX(-50%) translateY(20px);
     background: #0f172a; color: #f8fafc; padding: 11px 18px; border-radius: 12px;
     font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: all 0.25s; z-index: 1100;
     max-width: 90vw; text-align: center; box-shadow: 0 10px 26px rgba(0,0,0,0.25);
@@ -377,6 +401,11 @@
   @media(max-width: 420px) {
     .install-btn { padding: 8px 10px; font-size: 11px; }
     .brand h1 { font-size: 15.5px; }
+  }
+  @media(max-width: 640px) {
+    .tabs { display: none; }
+    .bottom-nav { display: block; }
+    body { padding: 12px 10px 96px; }
   }
 </style>
 </head>
@@ -418,6 +447,7 @@
     <button id="backupWarnBtn" type="button">⬇ ব্যাকআপ নিন</button>
   </div>
 
+  <!-- Top Tabs (Desktop) -->
   <nav class="tabs" aria-label="Menu" id="tabNav">
     <button class="tab-btn active" data-tab="dash">📊 ড্যাশবোর্ড</button>
     <button class="tab-btn" data-tab="trade">🛒 কেনা-বেচা</button>
@@ -438,6 +468,19 @@
     <div class="dev-badge" style="margin-top:8px;">✨ <span class="grad-name">DEVELOPED BY N4YEEM</span></div>
   </footer>
 </div>
+
+<!-- BOTTOM NAV (Mobile) -->
+<nav class="bottom-nav" aria-label="Mobile Navigation" id="bottomNav">
+  <div class="bottom-nav-inner">
+    <button class="bnav-btn active" data-btab="dash"><span class="bnav-icon">📊</span><span>ড্যাশবোর্ড</span></button>
+    <button class="bnav-btn" data-btab="trade"><span class="bnav-icon">🛒</span><span>কেনা-বেচা</span></button>
+    <button class="bnav-btn" data-btab="due"><span class="bnav-icon">📒</span><span>বাকি</span></button>
+    <button class="bnav-btn" data-btab="expense"><span class="bnav-icon">🚛</span><span>খরচ</span></button>
+    <button class="bnav-btn" data-btab="partner"><span class="bnav-icon">👥</span><span>পার্টনার</span></button>
+    <button class="bnav-btn" data-btab="report"><span class="bnav-icon">📈</span><span>রিপোর্ট</span></button>
+    <button class="bnav-btn" data-btab="backup"><span class="bnav-icon">📁</span><span>ব্যাকআপ</span></button>
+  </div>
+</nav>
 
 <!-- CUSTOMER PHONE MODAL -->
 <div class="modal-backdrop" id="phoneModal">
@@ -521,8 +564,8 @@
   let withdrawReturns = [];
   let losses = [];
   let customers = {};
-  let suppliers = [];       // { id, name, phone }
-  let supplierPayments = []; // { id, supplierId, amount, date, note }
+  let suppliers = [];
+  let supplierPayments = [];
   let lastBackup = store.get("pk_lastBackup", "");
   let tradeMode = "buy";
   let unsubDoc = null;
@@ -680,7 +723,6 @@
     $("backupWarnText").textContent = msg;
   }
   $("backupWarnBtn").addEventListener("click", () => switchTab("backup"));
-  $("quickBackupBtn")?.addEventListener("click", exportJsonBackup);
 
   // ---------- Theme ----------
   const themeBtn = $("themeBtn");
@@ -695,15 +737,20 @@
     if (activeTab === "report") drawWeeklyChart();
   });
 
-  // ---------- Tab Switching (Lazy Render) ----------
+  // ---------- Tab Switching (Both Top + Bottom Nav) ----------
   document.querySelectorAll(".tab-btn").forEach(btn => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+  document.querySelectorAll(".bnav-btn").forEach(btn => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.btab));
   });
 
   function switchTab(name) {
     activeTab = name;
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+    document.querySelectorAll(".bnav-btn").forEach(b => b.classList.toggle("active", b.dataset.btab === name));
     renderActiveTab();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function renderActiveTab() {
@@ -726,7 +773,6 @@
   //  TAB RENDERERS
   // =========================================================
 
-  // ---------- DASHBOARD ----------
   function renderDashTab(c) {
     c.innerHTML = `
       <section class="card" id="tab-dash">
@@ -1054,7 +1100,7 @@
           <button class="seg-btn" id="dueTabSupplier" type="button">📤 সরবরাহকারী (দেব)</button>
         </div>
         <div id="dueCustomerSection">
-          <input class="search-input" id="dueSearch" type="search" placeholder="🔍 কাস্টমারের নাম দিয়ে খুঁজুন...">
+          <input class="search-input" id="dueSearch" type="search" placeholder="🔍 কাস্টমারের নাম বা ফোন দিয়ে খুঁজুন...">
           <div class="list" id="dueList"></div>
         </div>
         <div id="dueSupplierSection" class="hidden">
@@ -1065,6 +1111,7 @@
               <div class="month-item green"><div class="mlabel">মোট পরিশোধ</div><div class="mval" id="supplierTotalPaid">৳0</div></div>
             </div>
           </div>
+          <input class="search-input" id="supplierSearch" type="search" placeholder="🔍 সরবরাহকারীর নাম বা ফোন দিয়ে খুঁজুন...">
           <div class="list" id="supplierList"></div>
         </div>
       </section>
@@ -1080,6 +1127,7 @@
       renderSupplierDues();
     });
     $("dueSearch").addEventListener("input", renderCustomerDues);
+    $("supplierSearch")?.addEventListener("input", renderSupplierDues);
     renderCustomerDues();
   }
 
@@ -1104,7 +1152,12 @@
     const list = $("dueList"); if (!list) return;
     const q = ($("dueSearch").value || "").trim().toLowerCase();
     let dueArr = getDueMap();
-    if (q) dueArr = dueArr.filter(d => d.name.toLowerCase().includes(q));
+    if (q) {
+      dueArr = dueArr.filter(d => {
+        const phone = (customers[d.name] || "").toLowerCase();
+        return d.name.toLowerCase().includes(q) || phone.includes(q);
+      });
+    }
     if (!dueArr.length) {
       list.innerHTML = `<div class="empty">${q ? "কোনো মিল পাওয়া যায়নি।" : "🎉 কোনো বাকি নেই!"}</div>`;
       return;
@@ -1137,17 +1190,14 @@
     list.querySelectorAll('[data-act="wa"]').forEach(b => b.addEventListener("click", () => sendWhatsAppDue(b.dataset.name, Number(b.dataset.due), b.dataset.phone)));
   }
 
-  // Supplier Due
   function getSupplierDueMap() {
     const map = {};
-    // buy trades with due > 0 (we owe supplier)
     trades.forEach(t => {
       if (t.kind === "buy" && t.due > 0) {
         if (!map[t.party]) map[t.party] = { name: t.party, due: 0 };
         map[t.party].due += t.due;
       }
     });
-    // subtract supplier payments
     supplierPayments.forEach(sp => {
       const sup = suppliers.find(s => s.id === sp.supplierId);
       if (sup && map[sup.name]) {
@@ -1160,14 +1210,23 @@
 
   function renderSupplierDues() {
     const list = $("supplierList"); if (!list) return;
-    const dueArr = getSupplierDueMap();
+    let dueArr = getSupplierDueMap();
     const totalDue = dueArr.reduce((s, d) => s + d.due, 0);
     const totalPaid = supplierPayments.reduce((s, p) => s + p.amount, 0);
     $("supplierTotalDue").textContent = money(totalDue);
     $("supplierTotalPaid").textContent = money(totalPaid);
 
+    const q = ($("supplierSearch")?.value || "").trim().toLowerCase();
+    if (q) {
+      dueArr = dueArr.filter(d => {
+        const sup = suppliers.find(s => s.name === d.name);
+        const phone = (sup?.phone || "").toLowerCase();
+        return d.name.toLowerCase().includes(q) || phone.includes(q);
+      });
+    }
+
     if (!dueArr.length) {
-      list.innerHTML = `<div class="empty">🎉 সরবরাহকারীর কোনো বাকি নেই!</div>`;
+      list.innerHTML = `<div class="empty">${q ? "কোনো মিল পাওয়া যায়নি।" : "🎉 সরবরাহকারীর কোনো বাকি নেই!"}</div>`;
       return;
     }
     list.innerHTML = "";
