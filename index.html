@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#059669">
-<meta name="description" content="মুনিরিয়া এন্টারপ্রাইজ — দৈনিক মুরগি কেনা-বেচা, বাকির খাতা, খরচ ও ৫০-৫০ পার্টনারশিপ হিসাব।">
+<meta name="description" content="মুনিরিয়া এন্টারপ্রাইজ — দৈনিক মুরগি কেনা-বেচা, বাকির খাতা, খরচ ও ৫০-৫০ পার্টনারশিপ হিসাব (ক্লাউড সিঙ্কসহ)।">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
@@ -89,7 +89,7 @@
   .brand-info { min-width: 0; }
   .brand h1 { font-size: 17.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .brand p { font-size: 11.5px; color: var(--text2); font-weight: 500; }
-  .header-actions { display: flex; gap: 6px; align-items: center; }
+  .header-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
   .icon-btn {
     width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--border);
     background: var(--solid); color: var(--text); cursor: pointer; font-size: 17px;
@@ -118,6 +118,15 @@
     transition: transform 0.15s ease;
   }
   .install-btn:active { transform: translateY(1px); }
+
+  /* Sync status badge */
+  .sync-badge {
+    font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--subtle); color: var(--text2);
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  }
+  .sync-badge.online { background: rgba(5,150,105,0.12); color: var(--primary); border-color: rgba(5,150,105,0.3); }
+  .sync-badge.offline { background: rgba(217,119,6,0.12); color: var(--warn); border-color: rgba(217,119,6,0.35); }
 
   /* Warning Banner */
   .warn-banner {
@@ -156,6 +165,22 @@
   .card h2 { font-size: 16.5px; font-weight: 800; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .card .sub { font-size: 12px; color: var(--text2); margin-bottom: 14px; }
   .hidden { display: none !important; }
+
+  /* Login Screen */
+  .login-wrap {
+    width: 100%; max-width: 420px; margin: 6vh auto 0;
+    background: var(--card); backdrop-filter: blur(16px);
+    border: 1px solid var(--border); border-radius: 24px; padding: 26px 22px;
+    box-shadow: var(--shadow);
+  }
+  .login-logo {
+    width: 72px; height: 72px; border-radius: 20px; margin: 0 auto 14px;
+    background: linear-gradient(135deg, var(--primary), var(--primary2));
+    display: flex; align-items: center; justify-content: center; font-size: 36px;
+    box-shadow: 0 10px 26px rgba(5, 150, 105, 0.35);
+  }
+  .login-wrap h2 { text-align: center; font-size: 20px; font-weight: 800; }
+  .login-wrap .login-sub { text-align: center; font-size: 12.5px; color: var(--text2); margin-bottom: 18px; }
 
   /* Dashboard */
   .dash-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -291,10 +316,6 @@
     background: linear-gradient(135deg, var(--primary), var(--primary2));
     -webkit-background-clip: text; -webkit-text-fill-color: transparent;
   }
-  [data-theme="dark"] .dev-badge .grad-name {
-    background: linear-gradient(135deg, var(--primary), var(--primary2));
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-  }
 
   @media(max-width: 480px) {
     .dash-grid { grid-template-columns: 1fr 1fr; }
@@ -308,7 +329,22 @@
 </style>
 </head>
 <body>
-<div class="app">
+
+<!-- LOGIN SCREEN -->
+<div id="loginScreen" class="login-wrap hidden">
+  <div class="login-logo">🐔</div>
+  <h2>মুনিরিয়া এন্টারপ্রাইজ</h2>
+  <div class="login-sub">পোল্ট্রি খাতা ও পার্টনার হিসাব — লগইন করুন</div>
+  <label class="field-label">ইমেইল</label>
+  <input class="input" id="loginEmail" type="email" placeholder="parvez@moniria.com" autocomplete="username" style="margin-bottom:10px;">
+  <label class="field-label">পাসওয়ার্ড</label>
+  <input class="input" id="loginPassword" type="password" placeholder="••••••••" autocomplete="current-password" style="margin-bottom:14px;">
+  <button class="btn btn-primary" id="loginBtn" type="button">🔓 লগইন করুন</button>
+  <div id="loginError" style="color:var(--danger);font-size:12.5px;font-weight:600;margin-top:10px;text-align:center;min-height:18px;"></div>
+</div>
+
+<!-- MAIN APP -->
+<div class="app hidden" id="mainApp">
   <header class="topbar">
     <div class="brand">
       <div class="logo">🐔</div>
@@ -318,6 +354,7 @@
       </div>
     </div>
     <div class="header-actions">
+      <span class="sync-badge" id="syncBadge">☁️ সিঙ্ক</span>
       <button class="icon-btn" id="settingsBtn" title="সেটিংস" aria-label="Settings">⚙️</button>
       <button class="icon-btn" id="themeBtn" title="থিম" aria-label="Switch theme">🌙</button>
       <button class="install-btn" id="installAppBtn" type="button" aria-label="Install App">⬇ Install</button>
@@ -325,7 +362,7 @@
   </header>
 
   <div class="warn-banner" id="backupWarnBanner" role="alert">
-    <span id="backupWarnText">⚠️ অনেকদিন ব্যাকআপ নেওয়া হয়নি! হিসাব সুরক্ষিত রাখতে এখনই ব্যাকআপ নিন।</span>
+    <span id="backupWarnText">⚠️ অনেকদিন ব্যাকআপ নেওয়া হয়নি! হিসাব সুরক্ষিত রাখতে এখনই ব্যাকআপ নিন।</span>
     <button id="backupWarnBtn" type="button">⬇ ব্যাকআপ নিন</button>
   </div>
 
@@ -365,7 +402,7 @@
     </div>
 
     <div class="backup-meta">
-      <span id="lastBackupLabel">শেষ ব্যাকআপ: কখনো নেওয়া হয়নি</span>
+      <span id="lastBackupLabel">শেষ ব্যাকআপ: কখনো নেওয়া হয়নি</span>
       <button class="mini-btn" id="quickBackupBtn" type="button">⬇ এখনই ব্যাকআপ নিন</button>
     </div>
   </section>
@@ -385,9 +422,9 @@
         <div style="flex:1"><label class="field-label">মুরগির ধরন</label>
           <select class="input" id="tradeType">
             <option value="সোনালি" selected>সোনালি</option>
-            <option value="ব্রয়লার">ব্রয়লার</option>
+            <option value="ব্রয়লার">ব্রয়লার</option>
             <option value="দেশি">দেশি</option>
-            <option value="লেয়ার">লেয়ার</option>
+            <option value="লেয়ার">লেয়ার</option>
           </select>
         </div>
       </div>
@@ -434,7 +471,7 @@
           <select class="input" id="expCategory">
             <option value="তেল">⛽ তেল</option>
             <option value="ড্রাইভার">👨‍✈️ ড্রাইভার</option>
-            <option value="ভাড়া">🚛 ভাড়া</option>
+            <option value="ভাড়া">🚛 ভাড়া</option>
             <option value="খাবার">🍛 খাবার</option>
             <option value="অন্যান্য">📦 অন্যান্য</option>
           </select>
@@ -451,7 +488,7 @@
 
   <section class="card hidden" id="tab-report">
     <h2>📈 লাভ-ক্ষতির রিপোর্ট</h2>
-    <div class="sub">নির্বাচিত সময়ের মোট হিসাব ও পার্টনারদের ৫০% ভাগ</div>
+    <div class="sub">নির্বাচিত সময়ের মোট হিসাব ও পার্টনারদের ৫০% ভাগ</div>
     <div class="input-row">
       <div style="flex:1"><label class="field-label">শুরুর তারিখ</label><input class="input" type="date" id="repFrom"></div>
       <div style="flex:1"><label class="field-label">শেষ তারিখ</label><input class="input" type="date" id="repTo"></div>
@@ -467,7 +504,7 @@
 
   <section class="card hidden" id="tab-backup">
     <h2>📁 ব্যাকআপ ও এক্সপোর্ট</h2>
-    <div class="sub">ডেটা সুরক্ষিত রাখুন, Excel (CSV)-এ ডাউনলোড করুন বা পুরনো ব্যাকআপ ফিরিয়ে আনুন</div>
+    <div class="sub">ডেটা সুরক্ষিত রাখুন, Excel (CSV)-এ ডাউনলোড করুন বা পুরনো ব্যাকআপ ফিরিয়ে আনুন</div>
     <div class="input-row">
       <button class="btn btn-sec" id="exportJsonBtn" type="button">⬇ JSON ব্যাকআপ</button>
       <button class="btn btn-sec" id="exportCsvBtn" type="button">📊 Excel (CSV) ডাউনলোড</button>
@@ -475,7 +512,7 @@
     <div class="input-row">
       <button class="btn btn-sec" id="printReportBtn" type="button">🖨️ প্রিন্ট / PDF</button>
       <label class="btn btn-sec" style="cursor:pointer;position:relative;overflow:hidden;margin:0;">
-        ⬆ ব্যাকআপ ফিরিয়ে আনুন
+        ⬆ ব্যাকআপ ফিরিয়ে আনুন
         <input type="file" id="importJsonFile" accept="application/json,.json" style="position:absolute;inset:0;opacity:0;cursor:pointer;">
       </label>
     </div>
@@ -483,7 +520,7 @@
       <button class="btn btn-wa" style="width:100%;min-height:44px;font-size:13.5px;" id="shareBackupWaBtn" type="button">📲 WhatsApp-এ ব্যাকআপ পাঠান</button>
     </div>
     <div class="empty" style="margin-top:12px;">
-      <strong>পরামর্শ:</strong> প্রতিদিন দোকান বন্ধের সময় JSON ব্যাকআপ ডাউনলোড করে নিজের WhatsApp-এ পাঠিয়ে রাখুন। ফোন হারালেও হিসাব থাকবে সুরক্ষিত।
+      <strong>পরামর্শ:</strong> ক্লাউড সিঙ্ক চালু আছে, তবু প্রতিদিন দোকান বন্ধের সময় JSON ব্যাকআপ ডাউনলোড করে নিজের WhatsApp-এ পাঠিয়ে রাখুন।
     </div>
   </section>
 
@@ -507,16 +544,41 @@
       <button class="btn btn-primary" id="saveSettingsBtn" type="button">সেভ করুন</button>
       <button class="btn btn-sec" id="closeSettingsBtn" type="button">বাতিল</button>
     </div>
+    <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;">
+    <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">লগইন করা আছে: <b id="currentUserEmail"></b></div>
+    <button class="btn btn-danger" id="logoutBtn" type="button" style="width:100%;">🚪 লগআউট</button>
   </div>
 </div>
 
 <div class="toast" id="toast" role="status"></div>
 
-<script>
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import {
+    getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence
+  } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+  import {
+    getFirestore, doc, setDoc, onSnapshot, collection, deleteDoc
+  } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBymbftXcplpmM8x-2OXkmJCla-SxETpf8",
+    authDomain: "moniria-enterprise.firebaseapp.com",
+    projectId: "moniria-enterprise",
+    storageBucket: "moniria-enterprise.firebasestorage.app",
+    messagingSenderId: "671563607256",
+    appId: "1:671563607256:web:e9f25cd8372fad94a4bbad"
+  };
+
+  const fbApp = initializeApp(firebaseConfig);
+  const auth = getAuth(fbApp);
+  const db = getFirestore(fbApp);
+  setPersistence(auth, browserLocalPersistence).catch(console.warn);
+
   const $ = id => document.getElementById(id);
   const toast = msg => {
     const t = $("toast"); t.textContent = msg; t.classList.add("show");
-    clearTimeout(t._timer); t._timer = setTimeout(() => t.classList.remove("show"), 2400);
+    clearTimeout(t._timer); t._timer = setTimeout(() => t.classList.remove("show"), 2500);
   };
   const store = {
     get(k, fallback) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch { return fallback; } },
@@ -524,48 +586,164 @@
   };
   const money = n => "৳" + Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const todayStr = () => new Date().toISOString().slice(0, 10);
+  const escapeHtml = str => String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 
-  let settings = store.get("pk_settings", {
-    shopName: "মুনিরিয়া এন্টারপ্রাইজ",
-    partner1: "পারভেজ",
-    partner2: "মিজান"
-  });
-  let trades = store.get("pk_trades", []);
-  let expenses = store.get("pk_expenses", []);
-  let payments = store.get("pk_payments", []);
+  // ---------- Global State ----------
+  let currentUser = null;
+  let settings = { shopName: "মুনিরিয়া এন্টারপ্রাইজ", partner1: "পারভেজ", partner2: "মিজান" };
+  let trades = [];
+  let expenses = [];
+  let payments = [];
   let lastBackup = store.get("pk_lastBackup", "");
   let tradeMode = "buy";
+  let unsubDoc = null;
+  let isApplyingRemote = false;
 
+  // ---------- Auth UI ----------
+  function showLogin() {
+    $("loginScreen").classList.remove("hidden");
+    $("mainApp").classList.add("hidden");
+  }
+  function showApp() {
+    $("loginScreen").classList.add("hidden");
+    $("mainApp").classList.remove("hidden");
+  }
+
+  $("loginBtn").addEventListener("click", async () => {
+    const email = $("loginEmail").value.trim();
+    const pass = $("loginPassword").value;
+    $("loginError").textContent = "";
+    if (!email || !pass) { $("loginError").textContent = "ইমেইল ও পাসওয়ার্ড দিন"; return; }
+    $("loginBtn").disabled = true; $("loginBtn").textContent = "লগইন হচ্ছে...";
+    try {
+      await signInWithEmailAndPassword(auth, email, pass);
+    } catch (err) {
+      $("loginError").textContent = "লগইন ব্যর্থ: ইমেইল বা পাসওয়ার্ড সঠিক নয়";
+    } finally {
+      $("loginBtn").disabled = false; $("loginBtn").textContent = "🔓 লগইন করুন";
+    }
+  });
+  $("loginPassword").addEventListener("keydown", e => { if (e.key === "Enter") $("loginBtn").click(); });
+
+  $("logoutBtn").addEventListener("click", async () => {
+    if (!confirm("লগআউট করতে চান?")) return;
+    await signOut(auth);
+  });
+
+  onAuthStateChanged(auth, user => {
+    currentUser = user;
+    if (user) {
+      showApp();
+      $("currentUserEmail").textContent = user.email || "";
+      startCloudSync();
+    } else {
+      showLogin();
+      stopCloudSync();
+    }
+  });
+
+  // ---------- Cloud Sync (Firestore) ----------
+  function setSyncBadge(state) {
+    const b = $("syncBadge");
+    if (state === "online") { b.className = "sync-badge online"; b.textContent = "☁️ সিঙ্কড"; }
+    else if (state === "offline") { b.className = "sync-badge offline"; b.textContent = "⏳ অফলাইন"; }
+    else { b.className = "sync-badge"; b.textContent = "☁️ সিঙ্ক"; }
+  }
+
+  window.addEventListener("online", () => setSyncBadge("online"));
+  window.addEventListener("offline", () => setSyncBadge("offline"));
+
+  const DATA_DOC = () => doc(db, "shops", "moniria-enterprise", "data", "main");
+
+  function pullLocalDefaults() {
+    settings = store.get("pk_settings", settings);
+    trades = store.get("pk_trades", []);
+    expenses = store.get("pk_expenses", []);
+    payments = store.get("pk_payments", []);
+  }
+
+  function startCloudSync() {
+    setSyncBadge(navigator.onLine ? "online" : "offline");
+    pullLocalDefaults();
+    applySettings();
+    renderAll();
+
+    if (unsubDoc) unsubDoc();
+    unsubDoc = onSnapshot(DATA_DOC(), snap => {
+      isApplyingRemote = true;
+      if (snap.exists()) {
+        const d = snap.data();
+        settings = d.settings || settings;
+        trades = Array.isArray(d.trades) ? d.trades : [];
+        expenses = Array.isArray(d.expenses) ? d.expenses : [];
+        payments = Array.isArray(d.payments) ? d.payments : [];
+        store.set("pk_settings", settings);
+        store.set("pk_trades", trades);
+        store.set("pk_expenses", expenses);
+        store.set("pk_payments", payments);
+        applySettings();
+        renderAll();
+        setSyncBadge("online");
+      } else {
+        // First time: push local data (migration)
+        pushCloud();
+      }
+      isApplyingRemote = false;
+    }, err => {
+      console.warn("Sync error:", err);
+      setSyncBadge("offline");
+    });
+  }
+
+  function stopCloudSync() {
+    if (unsubDoc) { unsubDoc(); unsubDoc = null; }
+  }
+
+  async function pushCloud() {
+    if (!currentUser || isApplyingRemote) return;
+    store.set("pk_settings", settings);
+    store.set("pk_trades", trades);
+    store.set("pk_expenses", expenses);
+    store.set("pk_payments", payments);
+    try {
+      await setDoc(DATA_DOC(), {
+        settings, trades, expenses, payments,
+        updatedAt: Date.now(),
+        updatedBy: currentUser.email || ""
+      }, { merge: true });
+      if (navigator.onLine) setSyncBadge("online");
+    } catch (err) {
+      console.warn("Cloud push failed:", err);
+      setSyncBadge("offline");
+    }
+  }
+
+  // ---------- Settings UI ----------
   function applySettings() {
     $("shopNameDisplay").textContent = settings.shopName || "মুনিরিয়া এন্টারপ্রাইজ";
     $("partner1Label").textContent = settings.partner1 || "পারভেজ";
     $("partner2Label").textContent = settings.partner2 || "মিজান";
     document.title = (settings.shopName || "মুনিরিয়া এন্টারপ্রাইজ") + " — পোল্ট্রি খাতা";
   }
-  applySettings();
 
   function checkBackupWarning() {
     const banner = $("backupWarnBanner");
-    let show = false;
-    let msg = "";
+    let show = false; let msg = "";
     if (!lastBackup) {
-      show = true;
-      msg = "⚠️ এখনো কোনো ব্যাকআপ নেওয়া হয়নি! হিসাব সুরক্ষিত রাখতে ব্যাকআপ নিন।";
+      show = true; msg = "⚠️ এখনো কোনো ব্যাকআপ নেওয়া হয়নি! হিসাব সুরক্ষিত রাখতে ব্যাকআপ নিন।";
     } else {
       const days = Math.floor((Date.now() - new Date(lastBackup).getTime()) / 86400000);
-      if (days >= 7) {
-        show = true;
-        msg = `⚠️ ${days} দিন ধরে ব্যাকআপ নেওয়া হয়নি! হিসাব সুরক্ষিত রাখতে এখনই ব্যাকআপ নিন।`;
-      }
+      if (days >= 7) { show = true; msg = `⚠️ ${days} দিন ধরে ব্যাকআপ নেওয়া হয়নি! হিসাব সুরক্ষিত রাখতে এখনই ব্যাকআপ নিন।`; }
       $("lastBackupLabel").textContent = "শেষ ব্যাকআপ: " + new Date(lastBackup).toLocaleDateString("bn-BD");
     }
-    if (!lastBackup) $("lastBackupLabel").textContent = "শেষ ব্যাকআপ: কখনো নেওয়া হয়নি";
+    if (!lastBackup) $("lastBackupLabel").textContent = "শেষ ব্যাকআপ: কখনো নেওয়া হয়নি";
     banner.classList.toggle("show", show);
     $("backupWarnText").textContent = msg;
   }
   $("backupWarnBtn").addEventListener("click", () => document.querySelector('[data-tab="backup"]').click());
   $("quickBackupBtn").addEventListener("click", exportJsonBackup);
 
+  // ---------- Theme ----------
   const themeBtn = $("themeBtn");
   if (localStorage.getItem("pk_theme") === "dark") {
     document.documentElement.setAttribute("data-theme", "dark");
@@ -573,17 +751,11 @@
   }
   themeBtn.addEventListener("click", () => {
     const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-    if (isDark) {
-      document.documentElement.removeAttribute("data-theme");
-      localStorage.setItem("pk_theme", "light");
-      themeBtn.textContent = "🌙";
-    } else {
-      document.documentElement.setAttribute("data-theme", "dark");
-      localStorage.setItem("pk_theme", "dark");
-      themeBtn.textContent = "☀️";
-    }
+    if (isDark) { document.documentElement.removeAttribute("data-theme"); localStorage.setItem("pk_theme", "light"); themeBtn.textContent = "🌙"; }
+    else { document.documentElement.setAttribute("data-theme", "dark"); localStorage.setItem("pk_theme", "dark"); themeBtn.textContent = "☀️"; }
   });
 
+  // ---------- Tabs ----------
   document.querySelectorAll(".tab-btn").forEach(btn => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
@@ -598,15 +770,11 @@
   });
 
   $("segBuy").addEventListener("click", () => {
-    tradeMode = "buy";
-    $("segBuy").classList.add("active");
-    $("segSell").classList.remove("active");
+    tradeMode = "buy"; $("segBuy").classList.add("active"); $("segSell").classList.remove("active");
     $("partyLabel").textContent = "সরবরাহকারীর নাম";
   });
   $("segSell").addEventListener("click", () => {
-    tradeMode = "sell";
-    $("segSell").classList.add("active");
-    $("segBuy").classList.remove("active");
+    tradeMode = "sell"; $("segSell").classList.add("active"); $("segBuy").classList.remove("active");
     $("partyLabel").textContent = "ক্রেতার নাম";
   });
 
@@ -635,17 +803,13 @@
       mode: $("tradeMode").value, kg, rate, total, paid, due,
       note: $("tradeNote").value.trim()
     });
-    store.set("pk_trades", trades);
     $("tradeForm").reset();
     $("tradeDate").value = date;
     calcTrade();
-    toast("✅ হিসাব সেভ হয়েছে");
     renderTradeList(); renderDashboard(); renderDueLedger();
+    pushCloud();
+    toast("✅ হিসাব সেভ হয়েছে");
   });
-
-  function escapeHtml(str) {
-    return String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-  }
 
   function renderTradeList() {
     const list = $("tradeList");
@@ -663,7 +827,7 @@
         <div class="list-top">
           <div>
             <div class="list-title" style="color:${color}">${label} — ${escapeHtml(t.party)}</div>
-            <div class="list-sub">${t.date} • ${t.chickenType} • ${t.kg} kg × ৳${t.rate} • ${t.mode === "retail" ? "খুচরা" : "পাইকারি"}</div>
+            <div class="list-sub">${t.date} • ${escapeHtml(t.chickenType)} • ${t.kg} kg × ৳${t.rate} • ${t.mode === "retail" ? "খুচরা" : "পাইকারি"}</div>
           </div>
           <div class="list-right">
             <div class="list-amount" style="color:${color}">${money(t.total)}</div>
@@ -681,8 +845,8 @@
       b.addEventListener("click", () => {
         const id = Number(b.dataset.id);
         trades = trades.filter(x => x.id !== id);
-        store.set("pk_trades", trades);
         renderTradeList(); renderDashboard(); renderDueLedger();
+        pushCloud();
         toast("মুছে ফেলা হয়েছে");
       });
     });
@@ -766,9 +930,9 @@
       const amt = parseFloat($("payAmount").value);
       if (!amt || amt <= 0) return toast("সঠিক পরিমাণ লিখুন");
       payments.unshift({ id: Date.now(), party: partyName, amount: amt, date: todayStr() });
-      store.set("pk_payments", payments);
       payModalEl.classList.remove("open");
       renderDueLedger();
+      pushCloud();
       toast("✅ জমা নেওয়া হয়েছে");
     };
   }
@@ -787,11 +951,11 @@
       amount: parseFloat($("expAmount").value) || 0,
       note: $("expNote").value.trim()
     });
-    store.set("pk_expenses", expenses);
     $("expenseForm").reset();
     $("expDate").value = date;
-    toast("✅ খরচ সেভ হয়েছে");
     renderExpenseList(); renderDashboard();
+    pushCloud();
+    toast("✅ খরচ সেভ হয়েছে");
   });
 
   function renderExpenseList() {
@@ -824,8 +988,8 @@
       b.addEventListener("click", () => {
         const id = Number(b.dataset.id);
         expenses = expenses.filter(x => x.id !== id);
-        store.set("pk_expenses", expenses);
         renderExpenseList(); renderDashboard();
+        pushCloud();
         toast("খরচ মুছে ফেলা হয়েছে");
       });
     });
@@ -906,8 +1070,7 @@
 
   function buildBackupJson() {
     return JSON.stringify({
-      app: "PoultryKhata Pro",
-      shop: settings.shopName,
+      app: "PoultryKhata Pro", shop: settings.shopName,
       exportedAt: new Date().toISOString(),
       settings, trades, expenses, payments
     }, null, 2);
@@ -966,12 +1129,9 @@
       expenses = data.expenses || [];
       payments = data.payments || [];
       settings = data.settings || settings;
-      store.set("pk_trades", trades);
-      store.set("pk_expenses", expenses);
-      store.set("pk_payments", payments);
-      store.set("pk_settings", settings);
       applySettings();
-      renderDashboard(); renderTradeList(); renderDueLedger(); renderExpenseList(); renderReport();
+      renderAll();
+      pushCloud();
       toast("✅ ব্যাকআপ সফলভাবে রিস্টোর হয়েছে");
     } catch {
       toast("❌ ব্যাকআপ ফাইলটি সঠিক নয়");
@@ -992,14 +1152,14 @@
     settings.shopName = $("setShopName").value.trim() || "মুনিরিয়া এন্টারপ্রাইজ";
     settings.partner1 = $("setPartner1").value.trim() || "পারভেজ";
     settings.partner2 = $("setPartner2").value.trim() || "মিজান";
-    store.set("pk_settings", settings);
     applySettings();
     settingsModal.classList.remove("open");
-    renderDashboard(); renderReport();
+    renderAll();
+    pushCloud();
     toast("✅ সেটিংস সেভ হয়েছে");
   });
 
-  // ---------- PWA Install Experience ----------
+  // ---------- PWA Install ----------
   let deferredInstallPrompt = null;
   const installAppBtn = $("installAppBtn");
   const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
@@ -1010,7 +1170,6 @@
     deferredInstallPrompt = event;
     if (installAppBtn) installAppBtn.hidden = false;
   });
-
   if (installAppBtn) {
     installAppBtn.addEventListener("click", async () => {
       if (deferredInstallPrompt) {
@@ -1024,19 +1183,21 @@
       toast("ইনস্টল করতে ব্রাউজারের মেনু (⋮) থেকে 'Add to Home Screen' সিলেক্ট করুন");
     });
   }
-
   window.addEventListener("appinstalled", () => {
     if (installAppBtn) installAppBtn.hidden = true;
     toast("🎉 মুনিরিয়া এন্টারপ্রাইজ ইনস্টল হয়েছে!");
   });
+
+  function renderAll() {
+    renderDashboard(); renderTradeList(); renderDueLedger(); renderExpenseList(); renderReport();
+    checkBackupWarning();
+  }
 
   const today = todayStr();
   $("tradeDate").value = today;
   $("expDate").value = today;
   $("repFrom").value = today;
   $("repTo").value = today;
-  renderDashboard(); renderTradeList(); renderDueLedger(); renderExpenseList(); renderReport();
-  checkBackupWarning();
 
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
     window.addEventListener("load", () => {
