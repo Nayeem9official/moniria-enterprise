@@ -4,11 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#059669">
-<meta name="description" content="মুনিরিয়া এন্টারপ্রাইজ — দৈনিক মুরগি কেনা-বেচা, বাকির খাতা, খরচ ও ৫০-৫০ পার্টনারশিপ হিসাব (ক্লাউড সিঙ্কসহ)।">
+<meta name="description" content="মুনিরিয়া এন্টারপ্রাইজ — দৈনিক মুরগি কেনা-বেচা, বাকির খাতা, খরচ ও ৫০-৫০ পার্টনারশিপ হিসাব (ক্লাউড সিঙ্কসহ)।">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
-<title>মুনিরিয়া এন্টারপ্রাইজ — পোল্ট্রি খাতা</title>
+<title>মুনিরিয়া এন্টারপ্রাইজ — পোল্ট্রি খাতা</title>
 <style>
   :root {
     --bg: #f4f7f6;
@@ -289,6 +289,17 @@
   .mini-btn:hover { border-color: var(--primary); color: var(--primary); }
   .empty { text-align: center; color: var(--muted); font-size: 13px; padding: 20px; background: var(--subtle); border-radius: 14px; margin-top: 10px; }
 
+  .item-actions .mini-btn.return-btn {
+    color: var(--primary);
+    border-color: rgba(5,150,105,0.4);
+    background: rgba(5,150,105,0.08);
+  }
+  .return-info {
+    font-size: 11.5px;
+    color: var(--warn);
+    font-weight: 700;
+  }
+
   /* Search Bar */
   .search-input {
     width: 100%; padding: 11px 14px; border-radius: 12px;
@@ -373,7 +384,7 @@
 <!-- LOGIN SCREEN -->
 <div id="loginScreen" class="login-wrap hidden">
   <div class="login-logo">🐔</div>
-  <h2>মুনিরিয়া এন্টারপ্রাইজ</h2>
+  <h2>মুনিরিয়া এন্টারপ্রাইজ</h2>
   <div class="login-sub">পোল্ট্রি খাতা ও পার্টনার হিসাব — লগইন করুন</div>
   <label class="field-label">ইমেইল</label>
   <input class="input" id="loginEmail" type="email" placeholder="parvez@moniria.com" autocomplete="username" style="margin-bottom:10px;">
@@ -443,7 +454,6 @@
       </div>
     </div>
 
-    <!-- Monthly Summary Card -->
     <div class="month-card">
       <h3>📅 এই মাসের সারসংক্ষেপ (<span id="monthLabel"></span>)</h3>
       <div class="month-grid">
@@ -558,7 +568,7 @@
     <div class="list" id="expenseList"></div>
   </section>
 
-  <!-- PARTNER WITHDRAWAL -->
+  <!-- PARTNER -->
   <section class="card hidden" id="tab-partner">
     <h2>👥 পার্টনার উইথড্র (টাকা তোলা)</h2>
     <div class="sub">ব্যবসার লাভ থেকে কে কত টাকা তুলেছেন তার হিসাব</div>
@@ -584,7 +594,7 @@
       <h3>💰 সার্বিক টাকার হিসাব (সব সময়ের)</h3>
       <div class="month-grid">
         <div class="month-item green"><div class="mlabel">মোট নিট লাভ</div><div class="mval" id="totalNetProfit">৳0</div></div>
-        <div class="month-item blue"><div class="mlabel">মোট উইথড্র</div><div class="mval" id="totalWithdrawn">৳0</div></div>
+        <div class="month-item blue"><div class="mlabel">মোট উইথড্র (নেট)</div><div class="mval" id="totalWithdrawn">৳0</div></div>
         <div class="month-item warn"><div class="mlabel">হাতে অবশিষ্ট টাকা</div><div class="mval" id="cashInHand">৳0</div></div>
         <div class="month-item purple"><div class="mlabel">সম্পূর্ণ শেয়ার হিসাব</div><div class="mval" id="totalPending" style="font-size:13px;">—</div></div>
       </div>
@@ -741,6 +751,7 @@
   let expenses = [];
   let payments = [];
   let withdrawals = [];
+  let withdrawReturns = [];
   let customers = {};
   let lastBackup = store.get("pk_lastBackup", "");
   let tradeMode = "buy";
@@ -798,6 +809,7 @@
     expenses = store.get("pk_expenses", []);
     payments = store.get("pk_payments", []);
     withdrawals = store.get("pk_withdrawals", []);
+    withdrawReturns = store.get("pk_withdrawReturns", []);
     customers = store.get("pk_customers", {});
   }
 
@@ -817,12 +829,14 @@
         expenses = Array.isArray(d.expenses) ? d.expenses : [];
         payments = Array.isArray(d.payments) ? d.payments : [];
         withdrawals = Array.isArray(d.withdrawals) ? d.withdrawals : [];
+        withdrawReturns = Array.isArray(d.withdrawReturns) ? d.withdrawReturns : [];
         customers = d.customers || customers || {};
         store.set("pk_settings", settings);
         store.set("pk_trades", trades);
         store.set("pk_expenses", expenses);
         store.set("pk_payments", payments);
         store.set("pk_withdrawals", withdrawals);
+        store.set("pk_withdrawReturns", withdrawReturns);
         store.set("pk_customers", customers);
         applySettings();
         renderAll();
@@ -846,10 +860,11 @@
     store.set("pk_expenses", expenses);
     store.set("pk_payments", payments);
     store.set("pk_withdrawals", withdrawals);
+    store.set("pk_withdrawReturns", withdrawReturns);
     store.set("pk_customers", customers);
     try {
       await setDoc(DATA_DOC(), {
-        settings, trades, expenses, payments, withdrawals, customers,
+        settings, trades, expenses, payments, withdrawals, withdrawReturns, customers,
         updatedAt: Date.now(),
         updatedBy: currentUser.email || ""
       }, { merge: true });
@@ -869,7 +884,6 @@
     $("monthP2Label").textContent = (settings.partner2 || "মিজান") + " (৫০%)";
     $("wdP1Label").textContent = settings.partner1 || "পারভেজ";
     $("wdP2Label").textContent = settings.partner2 || "মিজান";
-    // Update partner dropdown
     const wdSel = $("wdPartner");
     if (wdSel) {
       wdSel.options[0].textContent = settings.partner1 || "পারভেজ";
@@ -1302,27 +1316,35 @@
   });
 
   function renderPartnerTab() {
-    // All-time totals
     const allBuys = trades.filter(t => t.kind === "buy").reduce((s, t) => s + t.total, 0);
     const allSells = trades.filter(t => t.kind === "sell").reduce((s, t) => s + t.total, 0);
     const allExps = expenses.reduce((s, e) => s + e.amount, 0);
     const totalProfit = allSells - allBuys - allExps;
+
     const totalW = withdrawals.reduce((s, w) => s + w.amount, 0);
-    const cashInHand = totalProfit - totalW;
+    const totalRet = withdrawReturns.reduce((s, r) => s + r.amount, 0);
+    const netWithdrawn = totalW - totalRet;
+    const cashInHand = totalProfit - netWithdrawn;
     const eachShare = totalProfit / 2;
 
     const p1W = withdrawals.filter(w => w.partner === "partner1").reduce((s, w) => s + w.amount, 0);
     const p2W = withdrawals.filter(w => w.partner === "partner2").reduce((s, w) => s + w.amount, 0);
-    const p1Pending = eachShare - p1W;
-    const p2Pending = eachShare - p2W;
+    const p1R = withdrawReturns.filter(r => r.partner === "partner1").reduce((s, r) => s + r.amount, 0);
+    const p2R = withdrawReturns.filter(r => r.partner === "partner2").reduce((s, r) => s + r.amount, 0);
+    const p1Net = p1W - p1R;
+    const p2Net = p2W - p2R;
+
+    const p1Pending = eachShare - p1Net;
+    const p2Pending = eachShare - p2Net;
 
     $("totalNetProfit").textContent = money(totalProfit);
-    $("totalWithdrawn").textContent = money(totalW);
+    $("totalWithdrawn").textContent = money(netWithdrawn);
     $("cashInHand").textContent = money(cashInHand);
     $("totalPending").textContent = money(p1Pending + p2Pending);
-    $("wdP1Amount").textContent = money(p1W);
+
+    $("wdP1Amount").textContent = money(p1Net);
     $("wdP1Pending").textContent = money(p1Pending);
-    $("wdP2Amount").textContent = money(p2W);
+    $("wdP2Amount").textContent = money(p2Net);
     $("wdP2Pending").textContent = money(p2Pending);
 
     const list = $("withdrawList");
@@ -1332,6 +1354,8 @@
     }
     list.innerHTML = "";
     withdrawals.slice(0, 25).forEach(w => {
+      const returned = withdrawReturns.filter(r => r.withdrawId === w.id).reduce((s, r) => s + r.amount, 0);
+      const remaining = Math.max(0, w.amount - returned);
       const div = document.createElement("div");
       div.className = "list-item";
       div.innerHTML = `
@@ -1339,24 +1363,72 @@
           <div>
             <div class="list-title">${escapeHtml(w.partnerName)}</div>
             <div class="list-sub">${w.date} ${w.note ? "• " + escapeHtml(w.note) : ""}</div>
+            ${returned > 0 ? `<div class="return-info">↩️ ফেরত: ${money(returned)} • অবশিষ্ট: ${money(remaining)}</div>` : ""}
           </div>
           <div class="list-right">
             <div class="list-amount" style="color:var(--warn)">${money(w.amount)}</div>
           </div>
         </div>
         <div class="item-actions">
-          <button class="mini-btn" data-act="del" data-id="${w.id}">🗑️ মুছুন</button>
+          <button class="mini-btn" data-act="edit-w" data-id="${w.id}">✏️ এডিট</button>
+          ${remaining > 0 ? `<button class="mini-btn return-btn" data-act="ret" data-id="${w.id}">↩️ ফেরত</button>` : ""}
+          <button class="mini-btn" data-act="del-w" data-id="${w.id}">🗑️ মুছুন</button>
         </div>
       `;
       list.appendChild(div);
     });
-    list.querySelectorAll('[data-act="del"]').forEach(b => {
+
+    list.querySelectorAll('[data-act="del-w"]').forEach(b => {
       b.addEventListener("click", () => {
         const id = Number(b.dataset.id);
+        if (!confirm("এই উইথড্র এন্ট্রি এবং এর ফেরতগুলো মুছে ফেলবেন?")) return;
         withdrawals = withdrawals.filter(x => x.id !== id);
+        withdrawReturns = withdrawReturns.filter(r => r.withdrawId !== id);
         renderPartnerTab();
         pushCloud();
         toast("উইথড্র মুছে ফেলা হয়েছে");
+      });
+    });
+
+    list.querySelectorAll('[data-act="edit-w"]').forEach(b => {
+      b.addEventListener("click", () => {
+        const id = Number(b.dataset.id);
+        const w = withdrawals.find(x => x.id === id);
+        if (!w) return;
+        const newAmt = prompt("নতুন পরিমাণ (৳):", w.amount);
+        if (newAmt === null) return;
+        const amt = parseFloat(newAmt);
+        if (!amt || amt <= 0) return toast("সঠিক পরিমাণ লিখুন");
+        w.amount = amt;
+        renderPartnerTab();
+        pushCloud();
+        toast("✅ উইথড্র আপডেট হয়েছে");
+      });
+    });
+
+    list.querySelectorAll('[data-act="ret"]').forEach(b => {
+      b.addEventListener("click", () => {
+        const id = Number(b.dataset.id);
+        const w = withdrawals.find(x => x.id === id);
+        if (!w) return;
+        const returned = withdrawReturns.filter(r => r.withdrawId === w.id).reduce((s, r) => s + r.amount, 0);
+        const remaining = Math.max(0, w.amount - returned);
+        const val = prompt(`কত টাকা ফেরত দিচ্ছেন? (সর্বোচ্চ ৳${remaining})`, remaining);
+        if (val === null) return;
+        const amt = parseFloat(val);
+        if (!amt || amt <= 0) return toast("সঠিক পরিমাণ লিখুন");
+        if (amt > remaining) return toast("অবশিষ্ট পরিমাণের চেয়ে বেশি ফেরত দেওয়া যাবে না");
+        withdrawReturns.unshift({
+          id: Date.now(),
+          withdrawId: w.id,
+          partner: w.partner,
+          partnerName: w.partnerName,
+          amount: amt,
+          date: todayStr()
+        });
+        renderPartnerTab();
+        pushCloud();
+        toast("✅ ফেরত সেভ হয়েছে");
       });
     });
   }
@@ -1388,9 +1460,8 @@
     $("partner1Share").textContent = money(share);
     $("partner2Share").textContent = money(share);
 
-    // Monthly summary
     const now = new Date();
-    const monthKey = now.toISOString().slice(0, 7); // YYYY-MM
+    const monthKey = now.toISOString().slice(0, 7);
     const monthName = now.toLocaleDateString("bn-BD", { month: "long", year: "numeric" });
     $("monthLabel").textContent = monthName;
     const inMonth = d => (d || "").startsWith(monthKey);
@@ -1520,7 +1591,6 @@
       </div>
     `;
 
-    // Chicken Type Report
     const typeMap = {};
     rangeSells.forEach(t => {
       const k = t.chickenType || "অন্যান্য";
@@ -1570,7 +1640,7 @@
     return JSON.stringify({
       app: "PoultryKhata Pro", shop: settings.shopName,
       exportedAt: new Date().toISOString(),
-      settings, trades, expenses, payments, withdrawals, customers
+      settings, trades, expenses, payments, withdrawals, withdrawReturns, customers
     }, null, 2);
   }
   function exportJsonBackup() {
@@ -1625,6 +1695,7 @@
       expenses = data.expenses || [];
       payments = data.payments || [];
       withdrawals = data.withdrawals || [];
+      withdrawReturns = data.withdrawReturns || [];
       customers = data.customers || {};
       settings = data.settings || settings;
       applySettings();
