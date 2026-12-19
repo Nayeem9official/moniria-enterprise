@@ -524,7 +524,7 @@
     getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
   import {
-    getFirestore, doc, setDoc, onSnapshot
+    getFirestore, doc, setDoc, onSnapshot, runTransaction
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -570,6 +570,9 @@
   let tradeMode = "buy";
   let unsubDoc = null;
   let isApplyingRemote = false;
+  let lastSyncedState = null;
+  let cloudWriteQueue = Promise.resolve();
+  let lastGeneratedId = 0;
   let activeTab = "dash";
 
   // ---------- Auth ----------
@@ -630,6 +633,104 @@
     supplierPayments = store.get("pk_supplierPayments", []);
   }
 
+  function cloneData(value) {
+    return JSON.parse(JSON.stringify(value ?? null));
+  }
+
+  function currentCloudState() {
+    return {
+      settings: cloneData(settings),
+      trades: cloneData(trades),
+      expenses: cloneData(expenses),
+      payments: cloneData(payments),
+      withdrawals: cloneData(withdrawals),
+      withdrawReturns: cloneData(withdrawReturns),
+      losses: cloneData(losses),
+      customers: cloneData(customers),
+      suppliers: cloneData(suppliers),
+      supplierPayments: cloneData(supplierPayments)
+    };
+  }
+
+  function saveCloudStateLocally(data) {
+    settings = data.settings || settings;
+    trades = Array.isArray(data.trades) ? data.trades : [];
+    expenses = Array.isArray(data.expenses) ? data.expenses : [];
+    payments = Array.isArray(data.payments) ? data.payments : [];
+    withdrawals = Array.isArray(data.withdrawals) ? data.withdrawals : [];
+    withdrawReturns = Array.isArray(data.withdrawReturns) ? data.withdrawReturns : [];
+    losses = Array.isArray(data.losses) ? data.losses : [];
+    customers = data.customers || {};
+    suppliers = Array.isArray(data.suppliers) ? data.suppliers : [];
+    supplierPayments = Array.isArray(data.supplierPayments) ? data.supplierPayments : [];
+    store.set("pk_settings", settings);
+    store.set("pk_trades", trades);
+    store.set("pk_expenses", expenses);
+    store.set("pk_payments", payments);
+    store.set("pk_withdrawals", withdrawals);
+    store.set("pk_withdrawReturns", withdrawReturns);
+    store.set("pk_losses", losses);
+    store.set("pk_customers", customers);
+    store.set("pk_suppliers", suppliers);
+    store.set("pk_supplierPayments", supplierPayments);
+  }
+
+  function sameData(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+
+  // Apply only this device's changes since its last cloud snapshot to the newest
+  // Firestore state. This prevents a stale full-array write from erasing the
+  // other phone's newly-added records.
+  function mergeArrayChanges(base, local, latest) {
+    const keyOf = item => String(item?.id);
+    const baseMap = new Map((base || []).map(item => [keyOf(item), item]));
+    const localMap = new Map((local || []).map(item => [keyOf(item), item]));
+    const result = [...(latest || [])];
+    const resultIndex = () => new Map(result.map((item, index) => [keyOf(item), index]));
+
+    for (const [key, oldItem] of baseMap) {
+      const localItem = localMap.get(key);
+      const idx = resultIndex().get(key);
+      if (!localMap.has(key)) {
+        if (idx !== undefined) result.splice(idx, 1);
+      } else if (!sameData(oldItem, localItem)) {
+        if (idx !== undefined) result[idx] = localItem;
+        else result.unshift(localItem);
+      }
+    }
+
+    for (const [key, localItem] of localMap) {
+      if (!baseMap.has(key) && !resultIndex().has(key)) result.unshift(localItem);
+    }
+    return result;
+  }
+
+  function mergeObjectChanges(base, local, latest) {
+    const result = { ...(latest || {}) };
+    const keys = new Set([...Object.keys(base || {}), ...Object.keys(local || {})]);
+    for (const key of keys) {
+      const hadBase = Object.prototype.hasOwnProperty.call(base || {}, key);
+      const hasLocal = Object.prototype.hasOwnProperty.call(local || {}, key);
+      const oldValue = hadBase ? base[key] : undefined;
+      const newValue = hasLocal ? local[key] : undefined;
+      if (hadBase === hasLocal && sameData(oldValue, newValue)) continue;
+      if (hasLocal) result[key] = newValue;
+      else delete result[key];
+    }
+    return result;
+  }
+
+  function mergeCloudStates(base, local, latest) {
+    const merged = {
+      settings: mergeObjectChanges(base.settings, local.settings, latest.settings),
+      customers: mergeObjectChanges(base.customers, local.customers, latest.customers)
+    };
+    ["trades", "expenses", "payments", "withdrawals", "withdrawReturns", "losses", "suppliers", "supplierPayments"]
+      .forEach(key => merged[key] = mergeArrayChanges(base[key], local[key], latest[key]));
+    return merged;
+  }
+
   function startCloudSync() {
     setSyncBadge(navigator.onLine ? "online" : "offline");
     pullLocalDefaults();
@@ -641,43 +742,47 @@
       isApplyingRemote = true;
       if (snap.exists()) {
         const d = snap.data();
-        settings = d.settings || settings;
-        trades = Array.isArray(d.trades) ? d.trades : [];
-        expenses = Array.isArray(d.expenses) ? d.expenses : [];
-        payments = Array.isArray(d.payments) ? d.payments : [];
-        withdrawals = Array.isArray(d.withdrawals) ? d.withdrawals : [];
-        withdrawReturns = Array.isArray(d.withdrawReturns) ? d.withdrawReturns : [];
-        losses = Array.isArray(d.losses) ? d.losses : [];
-        customers = d.customers || customers || {};
-        suppliers = Array.isArray(d.suppliers) ? d.suppliers : [];
-        supplierPayments = Array.isArray(d.supplierPayments) ? d.supplierPayments : [];
-        store.set("pk_settings", settings);
-        store.set("pk_trades", trades);
-        store.set("pk_expenses", expenses);
-        store.set("pk_payments", payments);
-        store.set("pk_withdrawals", withdrawals);
-        store.set("pk_withdrawReturns", withdrawReturns);
-        store.set("pk_losses", losses);
-        store.set("pk_customers", customers);
-        store.set("pk_suppliers", suppliers);
-        store.set("pk_supplierPayments", supplierPayments);
+        const remoteState = {
+          settings: d.settings || settings,
+          trades: Array.isArray(d.trades) ? d.trades : [],
+          expenses: Array.isArray(d.expenses) ? d.expenses : [],
+          payments: Array.isArray(d.payments) ? d.payments : [],
+          withdrawals: Array.isArray(d.withdrawals) ? d.withdrawals : [],
+          withdrawReturns: Array.isArray(d.withdrawReturns) ? d.withdrawReturns : [],
+          losses: Array.isArray(d.losses) ? d.losses : [],
+          customers: d.customers || {},
+          suppliers: Array.isArray(d.suppliers) ? d.suppliers : [],
+          supplierPayments: Array.isArray(d.supplierPayments) ? d.supplierPayments : []
+        };
+        lastSyncedState = cloneData(remoteState);
+        saveCloudStateLocally(remoteState);
         applySettings();
         renderActiveTab();
         setSyncBadge("online");
       } else {
+        // Empty cloud document: seed it once from this device's local data.
+        lastSyncedState = { settings: {}, trades: [], expenses: [], payments: [], withdrawals: [], withdrawReturns: [], losses: [], customers: {}, suppliers: [], supplierPayments: [] };
+        isApplyingRemote = false;
         pushCloud();
+        return;
       }
       isApplyingRemote = false;
     }, err => {
       console.warn("Sync error:", err);
       setSyncBadge("offline");
+      toast("⚠️ ক্লাউড সিঙ্কে সমস্যা হয়েছে");
     });
   }
 
-  function stopCloudSync() { if (unsubDoc) { unsubDoc(); unsubDoc = null; } }
+  function stopCloudSync() {
+    if (unsubDoc) { unsubDoc(); unsubDoc = null; }
+    lastSyncedState = null;
+  }
 
   async function pushCloud() {
     if (!currentUser || isApplyingRemote) return;
+    const localSnapshot = currentCloudState();
+    const baseSnapshot = cloneData(lastSyncedState || localSnapshot);
     store.set("pk_settings", settings);
     store.set("pk_trades", trades);
     store.set("pk_expenses", expenses);
@@ -688,19 +793,49 @@
     store.set("pk_customers", customers);
     store.set("pk_suppliers", suppliers);
     store.set("pk_supplierPayments", supplierPayments);
-    try {
-      await setDoc(DATA_DOC(), {
-        settings, trades, expenses, payments,
-        withdrawals, withdrawReturns, losses,
-        customers, suppliers, supplierPayments,
-        updatedAt: Date.now(),
-        updatedBy: currentUser.email || ""
-      }, { merge: true });
-      if (navigator.onLine) setSyncBadge("online");
-    } catch (err) {
-      console.warn("Cloud push failed:", err);
-      setSyncBadge("offline");
-    }
+
+    const writeTask = async () => {
+      try {
+        const merged = await runTransaction(db, async transaction => {
+          const snap = await transaction.get(DATA_DOC());
+          const data = snap.exists() ? snap.data() : {};
+          const latest = {
+            settings: data.settings || {},
+            trades: Array.isArray(data.trades) ? data.trades : [],
+            expenses: Array.isArray(data.expenses) ? data.expenses : [],
+            payments: Array.isArray(data.payments) ? data.payments : [],
+            withdrawals: Array.isArray(data.withdrawals) ? data.withdrawals : [],
+            withdrawReturns: Array.isArray(data.withdrawReturns) ? data.withdrawReturns : [],
+            losses: Array.isArray(data.losses) ? data.losses : [],
+            customers: data.customers || {},
+            suppliers: Array.isArray(data.suppliers) ? data.suppliers : [],
+            supplierPayments: Array.isArray(data.supplierPayments) ? data.supplierPayments : []
+          };
+          const next = mergeCloudStates(baseSnapshot, localSnapshot, latest);
+          transaction.set(DATA_DOC(), {
+            ...next,
+            updatedAt: Date.now(),
+            updatedBy: currentUser?.email || ""
+          }, { merge: true });
+          return next;
+        });
+        lastSyncedState = cloneData(merged);
+        if (navigator.onLine) setSyncBadge("online");
+      } catch (err) {
+        console.warn("Cloud transaction failed:", err);
+        setSyncBadge("offline");
+        toast("❌ ক্লাউডে সেভ হয়নি। ইন্টারনেট পরীক্ষা করে আবার চেষ্টা করুন।");
+      }
+    };
+
+    cloudWriteQueue = cloudWriteQueue.then(writeTask, writeTask);
+    return cloudWriteQueue;
+  }
+
+  function newRecordId() {
+    const candidate = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+    lastGeneratedId = Math.max(candidate, lastGeneratedId + 1);
+    return lastGeneratedId;
   }
 
   // ---------- Settings ----------
@@ -979,7 +1114,7 @@
     const paid = parseFloat($("tradePaid").value) || 0;
     const due = Math.max(0, total - paid);
     const entry = {
-      id: editId ? Number(editId) : Date.now(),
+      id: editId ? Number(editId) : newRecordId(),
       date, kind: tradeMode,
       chickenType: $("tradeType").value, party,
       mode: $("tradeMode").value, kg, rate, total, paid, due,
@@ -1258,7 +1393,7 @@
   function openSupplierPayModal(supplierName) {
     let sup = suppliers.find(s => s.name === supplierName);
     if (!sup) {
-      sup = { id: Date.now(), name: supplierName, phone: "" };
+      sup = { id: newRecordId(), name: supplierName, phone: "" };
       suppliers.push(sup);
       pushCloud();
     }
@@ -1288,7 +1423,7 @@
     $("spConfirmBtn").onclick = () => {
       const amt = parseFloat($("spAmount").value);
       if (!amt || amt <= 0) return toast("সঠিক পরিমাণ লিখুন");
-      supplierPayments.unshift({ id: Date.now(), supplierId: sup.id, amount: amt, date: todayStr(), note: "" });
+      supplierPayments.unshift({ id: newRecordId(), supplierId: sup.id, amount: amt, date: todayStr(), note: "" });
       supplierPayModalEl.classList.remove("open");
       renderSupplierDues();
       pushCloud();
@@ -1341,7 +1476,7 @@
     $("payConfirmBtn").onclick = () => {
       const amt = parseFloat($("payAmount").value);
       if (!amt || amt <= 0) return toast("সঠিক পরিমাণ লিখুন");
-      payments.unshift({ id: Date.now(), party: partyName, amount: amt, date: todayStr() });
+      payments.unshift({ id: newRecordId(), party: partyName, amount: amt, date: todayStr() });
       payModalEl.classList.remove("open");
       renderCustomerDues();
       pushCloud();
@@ -1452,7 +1587,7 @@
     const editId = $("expEditId").value;
     const date = $("expDate").value;
     const entry = {
-      id: editId ? Number(editId) : Date.now(),
+      id: editId ? Number(editId) : newRecordId(),
       date,
       category: $("expCategory").value,
       amount: parseFloat($("expAmount").value) || 0,
@@ -1536,7 +1671,7 @@
     const amt = parseFloat($("lossAmount").value) || 0;
     if (kg <= 0 || amt <= 0) return toast("সঠিক পরিমাণ ও লস লিখুন");
     losses.unshift({
-      id: Date.now(),
+      id: newRecordId(),
       date: $("lossDate").value,
       type: $("lossType").value,
       chickenType: $("lossChickenType").value,
@@ -1645,7 +1780,7 @@
     const amount = parseFloat($("wdAmount").value) || 0;
     if (amount <= 0) return toast("সঠিক পরিমাণ লিখুন");
     withdrawals.unshift({
-      id: Date.now(),
+      id: newRecordId(),
       partner: partnerKey,
       partnerName: partnerKey === "partner1" ? (settings.partner1 || "পারভেজ") : (settings.partner2 || "মিজান"),
       date: $("wdDate").value,
@@ -1768,7 +1903,7 @@
         if (!amt || amt <= 0) return toast("সঠিক পরিমাণ লিখুন");
         if (amt > remaining) return toast("অবশিষ্ট পরিমাণের চেয়ে বেশি ফেরত দেওয়া যাবে না");
         withdrawReturns.unshift({
-          id: Date.now(),
+          id: newRecordId(),
           withdrawId: w.id,
           partner: w.partner,
           partnerName: w.partnerName,
