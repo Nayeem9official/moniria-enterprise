@@ -127,6 +127,7 @@
   }
   .sync-badge.online { background: rgba(5,150,105,0.12); color: var(--primary); border-color: rgba(5,150,105,0.3); }
   .sync-badge.offline { background: rgba(217,119,6,0.12); color: var(--warn); border-color: rgba(217,119,6,0.35); }
+  .sync-badge.saving { background: rgba(37,99,235,0.12); color: var(--blue); border-color: rgba(37,99,235,0.35); }
 
   /* Warning Banner */
   .warn-banner {
@@ -611,8 +612,11 @@
   // ---------- Cloud Sync ----------
   function setSyncBadge(state) {
     const b = $("syncBadge");
+    if (!b) return;
     if (state === "online") { b.className = "sync-badge online"; b.textContent = "☁️ সিঙ্কড"; }
     else if (state === "offline") { b.className = "sync-badge offline"; b.textContent = "⏳ অফলাইন"; }
+    else if (state === "saving") { b.className = "sync-badge saving"; b.textContent = "⏳ সেভ হচ্ছে..."; }
+    else if (state === "saved") { b.className = "sync-badge online"; b.textContent = "✅ সেভ হয়েছে"; }
     else { b.className = "sync-badge"; b.textContent = "☁️ সিঙ্ক"; }
   }
   window.addEventListener("online", () => setSyncBadge("online"));
@@ -679,9 +683,6 @@
     return JSON.stringify(a) === JSON.stringify(b);
   }
 
-  // Apply only this device's changes since its last cloud snapshot to the newest
-  // Firestore state. This prevents a stale full-array write from erasing the
-  // other phone's newly-added records.
   function mergeArrayChanges(base, local, latest) {
     const keyOf = item => String(item?.id);
     const baseMap = new Map((base || []).map(item => [keyOf(item), item]));
@@ -760,7 +761,6 @@
         renderActiveTab();
         setSyncBadge("online");
       } else {
-        // Empty cloud document: seed it once from this device's local data.
         lastSyncedState = { settings: {}, trades: [], expenses: [], payments: [], withdrawals: [], withdrawReturns: [], losses: [], customers: {}, suppliers: [], supplierPayments: [] };
         isApplyingRemote = false;
         pushCloud();
@@ -780,7 +780,7 @@
   }
 
   async function pushCloud() {
-    if (!currentUser || isApplyingRemote) return;
+    if (!currentUser) return;
     const localSnapshot = currentCloudState();
     const baseSnapshot = cloneData(lastSyncedState || localSnapshot);
     store.set("pk_settings", settings);
@@ -796,6 +796,7 @@
 
     const writeTask = async () => {
       try {
+        setSyncBadge("saving");
         const merged = await runTransaction(db, async transaction => {
           const snap = await transaction.get(DATA_DOC());
           const data = snap.exists() ? snap.data() : {};
@@ -819,12 +820,25 @@
           }, { merge: true });
           return next;
         });
+        // ✅ Transaction সফলভাবে commit হয়েছে — এটাই Write Confirmation
         lastSyncedState = cloneData(merged);
-        if (navigator.onLine) setSyncBadge("online");
+        setSyncBadge("saved");
+        setTimeout(() => {
+          if (navigator.onLine) setSyncBadge("online");
+        }, 3000);
       } catch (err) {
         console.warn("Cloud transaction failed:", err);
         setSyncBadge("offline");
-        toast("❌ ক্লাউডে সেভ হয়নি। ইন্টারনেট পরীক্ষা করে আবার চেষ্টা করুন।");
+        const code = err?.code || "";
+        if (code.includes("permission-denied")) {
+          toast("❌ অনুমতি নেই — লগইন আবার করুন");
+        } else if (code.includes("unavailable")) {
+          toast("⚠️ নেটওয়ার্ক দুর্বল — পরে আবার চেষ্টা হবে");
+        } else if (code.includes("aborted")) {
+          toast("⚠️ অন্য ডিভাইস একই সাথে সেভ করছে — আবার চেষ্টা করুন");
+        } else {
+          toast("❌ ক্লাউডে সেভ হয়নি। ইন্টারনেট পরীক্ষা করুন।");
+        }
       }
     };
 
@@ -872,7 +886,7 @@
     if (activeTab === "report") drawWeeklyChart();
   });
 
-  // ---------- Tab Switching (Both Top + Bottom Nav) ----------
+  // ---------- Tab Switching ----------
   document.querySelectorAll(".tab-btn").forEach(btn => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
@@ -1224,7 +1238,7 @@
     });
   }
 
-  // ---------- DUE TAB (Customer + Supplier) ----------
+  // ---------- DUE TAB ----------
   function renderDueTab(c) {
     c.innerHTML = `
       <section class="card" id="tab-due">
