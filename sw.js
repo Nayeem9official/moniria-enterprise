@@ -1,4 +1,4 @@
-const CACHE_NAME = "muniria-poultry-v7";
+const CACHE_NAME = "muniria-poultry-v8";
 const APP_SHELL = [
   "./index.html",
   "./manifest.webmanifest",
