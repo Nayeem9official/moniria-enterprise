@@ -168,15 +168,15 @@
     box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.1);
   }
   .bottom-nav-inner {
-    display: flex; justify-content: space-around; align-items: center;
-    max-width: 780px; margin: 0 auto;
+    display: flex; justify-content: flex-start; align-items: center;
+    max-width: 780px; margin: 0 auto; overflow-x: auto;
   }
   .bnav-btn {
     border: none; background: transparent; color: var(--text2);
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 2px; padding: 6px 8px; border-radius: 10px;
     font-family: inherit; font-size: 10.5px; font-weight: 700; cursor: pointer;
-    flex: 1; min-width: 0; transition: all 0.2s ease;
+    flex: 1 0 76px; min-width: 76px; transition: all 0.2s ease;
   }
   .bnav-btn .bnav-icon { font-size: 19px; line-height: 1; }
   .bnav-btn.active { color: var(--primary); background: rgba(5,150,105,0.12); }
@@ -457,6 +457,7 @@
     <button class="tab-btn" data-tab="partner">👥 পার্টনার</button>
     <button class="tab-btn" data-tab="report">📈 লাভ-ক্ষতি</button>
     <button class="tab-btn" data-tab="backup">📁 ব্যাকআপ</button>
+    <button class="tab-btn" data-tab="activity">🧾 Activity Log</button>
   </nav>
 
   <!-- DYNAMIC TAB CONTENT -->
@@ -480,6 +481,7 @@
     <button class="bnav-btn" data-btab="partner"><span class="bnav-icon">👥</span><span>পার্টনার</span></button>
     <button class="bnav-btn" data-btab="report"><span class="bnav-icon">📈</span><span>রিপোর্ট</span></button>
     <button class="bnav-btn" data-btab="backup"><span class="bnav-icon">📁</span><span>ব্যাকআপ</span></button>
+    <button class="bnav-btn" data-btab="activity"><span class="bnav-icon">🧾</span><span>লগ</span></button>
   </div>
 </nav>
 
@@ -525,7 +527,8 @@
     getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
   import {
-    getFirestore, doc, setDoc, onSnapshot, runTransaction
+    getFirestore, doc, setDoc, onSnapshot, runTransaction,
+    collection, query, orderBy, limit, getDocs
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -779,6 +782,61 @@
     lastSyncedState = null;
   }
 
+  // Build audit events from the exact data changes being committed.
+  // These events are written in the same Firestore transaction as the main data.
+  function buildActivityEvents(base, local) {
+    const labels = {
+      trades: "কেনা-বেচা",
+      expenses: "খরচ",
+      payments: "কাস্টমার পেমেন্ট",
+      withdrawals: "পার্টনার উইথড্র",
+      withdrawReturns: "উইথড্র ফেরত",
+      losses: "মৃত্যু/ঘাটতি",
+      suppliers: "সরবরাহকারী",
+      supplierPayments: "সরবরাহকারী পেমেন্ট"
+    };
+    const events = [];
+    const shortValue = value => {
+      if (!value || typeof value !== "object") return String(value ?? "");
+      return value.party || value.name || value.category || value.note ||
+        value.supplierName || value.customerName || value.kind || ("ID " + (value.id ?? ""));
+    };
+
+    for (const key of Object.keys(labels)) {
+      const before = new Map((Array.isArray(base?.[key]) ? base[key] : []).map(x => [String(x?.id), x]));
+      const after = new Map((Array.isArray(local?.[key]) ? local[key] : []).map(x => [String(x?.id), x]));
+
+      for (const [id, oldItem] of before) {
+        if (!after.has(id)) {
+          events.push({ category: labels[key], action: "delete", description: labels[key] + " মুছে ফেলা: " + shortValue(oldItem), recordId: id });
+        } else if (!sameData(oldItem, after.get(id))) {
+          events.push({ category: labels[key], action: "edit", description: labels[key] + " এডিট: " + shortValue(after.get(id)), recordId: id });
+        }
+      }
+      for (const [id, item] of after) {
+        if (!before.has(id)) {
+          events.push({ category: labels[key], action: "add", description: labels[key] + " যোগ: " + shortValue(item), recordId: id });
+        }
+      }
+    }
+
+    // Customer due balances are stored as an object keyed by customer name.
+    const oldCustomers = base?.customers || {};
+    const newCustomers = local?.customers || {};
+    const customerNames = new Set([...Object.keys(oldCustomers), ...Object.keys(newCustomers)]);
+    for (const name of customerNames) {
+      if (sameData(oldCustomers[name], newCustomers[name])) continue;
+      const action = !(name in oldCustomers) ? "add" : !(name in newCustomers) ? "delete" : "edit";
+      events.push({
+        category: "কাস্টমার বাকি",
+        action,
+        description: "কাস্টমার বাকি " + (action === "add" ? "যোগ" : action === "delete" ? "মুছে ফেলা" : "আপডেট") + ": " + name,
+        recordId: name
+      });
+    }
+    return events.slice(0, 100);
+  }
+
   async function pushCloud() {
     if (!currentUser) return;
     const localSnapshot = currentCloudState();
@@ -818,6 +876,16 @@
             updatedAt: Date.now(),
             updatedBy: currentUser?.email || ""
           }, { merge: true });
+
+          const activityEvents = buildActivityEvents(baseSnapshot, localSnapshot);
+          activityEvents.forEach(event => {
+            const logRef = doc(collection(db, "shops", "moniria-enterprise", "activityLogs"));
+            transaction.set(logRef, {
+              ...event,
+              actor: currentUser?.email || "অজানা",
+              createdAt: Date.now()
+            });
+          });
           return next;
         });
         // ✅ Transaction সফলভাবে commit হয়েছে — এটাই Write Confirmation
@@ -911,7 +979,8 @@
       expense: renderExpenseTab,
       partner: renderPartnerTab,
       report: renderReportTab,
-      backup: renderBackupTab
+      backup: renderBackupTab,
+      activity: renderActivityTab
     };
     const fn = renderers[activeTab];
     if (fn) fn(container);
@@ -2109,6 +2178,65 @@
     ctx.arcTo(x, y + h, x, y, r);
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
+  }
+
+  // ---------- ACTIVITY LOG TAB ----------
+  async function renderActivityTab(c) {
+    c.innerHTML = `
+      <section class="card" id="tab-activity">
+        <h2>🧾 Activity Log — কাজের ইতিহাস</h2>
+        <div class="sub">কে কখন কোন হিসাব যোগ, এডিট বা মুছে ফেলেছে — সর্বশেষ ১০০টি পরিবর্তন</div>
+        <div class="input-row">
+          <button class="btn btn-sec" id="refreshActivityBtn" type="button">🔄 রিফ্রেশ</button>
+        </div>
+        <div id="activityList"><div class="empty">⏳ হিসাবের ইতিহাস লোড হচ্ছে...</div></div>
+        <div class="sub" style="margin-top:12px;">নোট: এই তালিকা ক্লাউডে সংরক্ষিত থাকে; সাধারণ JSON ব্যাকআপে অন্তর্ভুক্ত নয়।</div>
+      </section>
+    `;
+
+    const loadLogs = async () => {
+      const list = $("activityList");
+      if (!list) return;
+      list.innerHTML = '<div class="empty">⏳ লোড হচ্ছে...</div>';
+      try {
+        const logsQuery = query(
+          collection(db, "shops", "moniria-enterprise", "activityLogs"),
+          orderBy("createdAt", "desc"),
+          limit(100)
+        );
+        const snap = await getDocs(logsQuery);
+        if (activeTab !== "activity" || !list.isConnected) return;
+        if (snap.empty) {
+          list.innerHTML = '<div class="empty">এখনো কোনো পরিবর্তনের ইতিহাস নেই। নতুন হিসাব যোগ বা পরিবর্তন হলে এখানে দেখা যাবে।</div>';
+          return;
+        }
+        const actionNames = { add: "যোগ করেছে", edit: "এডিট করেছে", delete: "মুছে ফেলেছে" };
+        list.innerHTML = '<div class="list">' + snap.docs.map(docSnap => {
+          const item = docSnap.data();
+          const date = item.createdAt ? new Date(item.createdAt).toLocaleString("bn-BD") : "সময় পাওয়া যায়নি";
+          const action = actionNames[item.action] || "পরিবর্তন করেছে";
+          return `
+            <div class="list-item">
+              <div class="list-top">
+                <div>
+                  <div class="list-title">${escapeHtml(item.description || item.category || "হিসাব পরিবর্তন")}</div>
+                  <div class="list-sub">${escapeHtml(item.actor || "অজানা ব্যবহারকারী")} • ${escapeHtml(date)}</div>
+                </div>
+                <span class="sync-badge">${escapeHtml(action)}</span>
+              </div>
+            </div>`;
+        }).join("") + '</div>';
+      } catch (err) {
+        console.warn("Activity log load error:", err);
+        const message = err?.code === "permission-denied"
+          ? "Activity Log পড়ার অনুমতি নেই। Firestore Security Rules পরীক্ষা করুন।"
+          : "ইতিহাস লোড করা যায়নি। ইন্টারনেট ও Firestore index/rules পরীক্ষা করুন।";
+        if (list.isConnected) list.innerHTML = '<div class="empty">' + message + '</div>';
+      }
+    };
+
+    $("refreshActivityBtn").addEventListener("click", loadLogs);
+    await loadLogs();
   }
 
   // ---------- BACKUP TAB ----------
