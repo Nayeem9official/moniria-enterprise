@@ -558,6 +558,26 @@
   const todayStr = () => new Date().toISOString().slice(0, 10);
   const escapeHtml = str => String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 
+  // ---------- পরিমাণের একক: কেজি / গ্রাম / পিস ----------
+  // প্রতিটি রেকর্ডে: unit (kg|gm|pcs), qty (যা লেখা হয়েছে), kg (ওজন, কেজিতে), pcs (সংখ্যা)।
+  // কেজি ও গ্রাম "kg"-এ যোগ হয়; পিস আলাদা "pcs"-এ। পুরনো রেকর্ডে unit নেই — সেগুলো কেজি ধরা হয়।
+  const UNIT_LABEL = { kg: "kg", gm: "gm", pcs: "পিস" };
+  const fmtNum = n => String(Number((Number(n) || 0).toFixed(3)));
+  const unitOf = r => r.unit || "kg";
+  const qtyOf = r => (r.unit ? Number(r.qty) || 0 : Number(r.kg) || 0);
+  const kgOf = r => Number(r.kg) || 0;
+  const pcsOf = r => Number(r.pcs) || 0;
+  const fmtQty = r => fmtNum(qtyOf(r)) + " " + UNIT_LABEL[unitOf(r)];
+  const rateUnitLabel = r => (unitOf(r) === "pcs" ? "পিস" : "kg");
+  const calcAmount = (unit, qty, rate) => Math.round((unit === "gm" ? qty / 1000 : qty) * rate);
+  const toKgPcs = (unit, qty) => (unit === "pcs" ? { kg: 0, pcs: qty } : { kg: unit === "gm" ? qty / 1000 : qty, pcs: 0 });
+  const qtyTotalLabel = (kg, pcs) => {
+    const parts = [];
+    if (kg || !pcs) parts.push(fmtNum(kg) + " kg");
+    if (pcs) parts.push(fmtNum(pcs) + " পিস");
+    return parts.join(" + ");
+  };
+
   // ---------- State ----------
   let currentUser = null;
   let settings = { shopName: "মুনিরিয়া এন্টারপ্রাইজ", partner1: "পারভেজ", partner2: "মিজান" };
@@ -1002,7 +1022,7 @@
           <div class="dash-box red"><span class="label">🚛 আজকের খরচ</span><span class="val" id="todayExpense">৳0</span></div>
           <div class="dash-box warn"><span class="label">📦 আজ হাতে স্টক</span><span class="val" id="todayStock">0 kg</span></div>
           <div class="dash-box red"><span class="label">🐔 আজ মৃত্যু/ঘাটতি</span><span class="val" id="todayLoss">৳0</span></div>
-          <div class="dash-box blue"><span class="label">📉 ঘাটতি (কেজি)</span><span class="val" id="todayLossKg">0 kg</span></div>
+          <div class="dash-box blue"><span class="label">📉 ঘাটতি (পরিমাণ)</span><span class="val" id="todayLossKg">0 kg</span></div>
         </div>
 
         <div class="profit-banner" id="profitBanner">
@@ -1064,17 +1084,21 @@
     const sellTotal = todaySells.reduce((s, t) => s + t.total, 0);
     const expTotal = todayExps.reduce((s, e) => s + e.amount, 0);
     const lossTotal = todayLosses.reduce((s, l) => s + l.estimatedLoss, 0);
-    const lossKg = todayLosses.reduce((s, l) => s + l.kg, 0);
-    const buyKg = todayBuys.reduce((s, t) => s + t.kg, 0);
-    const sellKg = todaySells.reduce((s, t) => s + t.kg, 0);
+    const lossKg = todayLosses.reduce((s, l) => s + kgOf(l), 0);
+    const buyKg = todayBuys.reduce((s, t) => s + kgOf(t), 0);
+    const sellKg = todaySells.reduce((s, t) => s + kgOf(t), 0);
     const stockKg = buyKg - sellKg - lossKg;
+    const lossPcs = todayLosses.reduce((s, l) => s + pcsOf(l), 0);
+    const buyPcs = todayBuys.reduce((s, t) => s + pcsOf(t), 0);
+    const sellPcs = todaySells.reduce((s, t) => s + pcsOf(t), 0);
+    const stockPcs = buyPcs - sellPcs - lossPcs;
 
     $("todayBuy").textContent = money(buyTotal);
     $("todaySell").textContent = money(sellTotal);
     $("todayExpense").textContent = money(expTotal);
-    $("todayStock").textContent = stockKg.toFixed(1) + " kg";
+    $("todayStock").textContent = qtyTotalLabel(stockKg, stockPcs);
     $("todayLoss").textContent = money(lossTotal);
-    $("todayLossKg").textContent = lossKg.toFixed(1) + " kg";
+    $("todayLossKg").textContent = qtyTotalLabel(lossKg, lossPcs);
 
     const netProfit = sellTotal - buyTotal - expTotal - lossTotal;
     $("profitBanner").classList.toggle("loss", netProfit < 0);
@@ -1114,7 +1138,7 @@
     c.innerHTML = `
       <section class="card" id="tab-trade">
         <h2>🛒 দৈনিক কেনা-বেচা</h2>
-        <div class="sub">প্রতিদিন কত কেজি মুরগি কত দরে কেনা ও বিক্রি হলো তার হিসাব</div>
+        <div class="sub">প্রতিদিন কত কেজি / গ্রাম / পিস মুরগি কত দরে কেনা ও বিক্রি হলো তার হিসাব</div>
         <div class="seg">
           <button class="seg-btn active" id="segBuy" type="button">🛒 কেনা (Buy)</button>
           <button class="seg-btn" id="segSell" type="button">💵 বিক্রি (Sell)</button>
@@ -1142,8 +1166,18 @@
             </div>
           </div>
           <div class="input-row">
-            <div style="flex:1"><label class="field-label">পরিমাণ (কেজি)</label><input class="input" type="number" step="0.1" min="0" id="tradeKg" placeholder="যেমন: 100" required></div>
-            <div style="flex:1"><label class="field-label">দর (প্রতি কেজি ৳)</label><input class="input" type="number" step="0.01" min="0" id="tradeRate" placeholder="যেমন: 180" required></div>
+            <div style="flex:1"><label class="field-label">পরিমাণ</label>
+              <div style="display:flex;gap:6px;">
+                <input class="input" type="number" step="0.001" min="0" id="tradeQty" placeholder="যেমন: 100" required style="flex:1;min-width:0;">
+                <select class="input" id="tradeUnit" aria-label="একক" style="flex:none;width:88px;">
+                  <option value="kg" selected>কেজি</option>
+                  <option value="gm">গ্রাম</option>
+                  <option value="pcs">পিস</option>
+                </select>
+              </div>
+              <div class="list-sub" id="unitHint" style="margin-top:4px;"></div>
+            </div>
+            <div style="flex:1"><label class="field-label" id="tradeRateLabel">দর (প্রতি কেজি ৳)</label><input class="input" type="number" step="0.01" min="0" id="tradeRate" placeholder="যেমন: 180" required></div>
           </div>
           <div class="input-row">
             <div style="flex:1"><label class="field-label">মোট টাকা (৳)</label><input class="input" type="number" step="1" min="0" id="tradeTotal" readonly style="background:var(--subtle);font-weight:800;color:var(--primary);"></div>
@@ -1170,20 +1204,29 @@
       tradeMode = "sell"; $("segSell").classList.add("active"); $("segBuy").classList.remove("active");
       $("partyLabel").textContent = "ক্রেতার নাম";
     });
-    ["tradeKg", "tradeRate", "tradePaid"].forEach(id => $(id).addEventListener("input", calcTrade));
+    ["tradeQty", "tradeRate", "tradePaid"].forEach(id => $(id).addEventListener("input", calcTrade));
+    $("tradeUnit").addEventListener("change", calcTrade);
     $("tradeForm").addEventListener("submit", tradeFormSubmit);
     $("cancelTradeEditBtn").addEventListener("click", cancelTradeEdit);
     $("tradeSearch").addEventListener("input", renderTradeList);
+    calcTrade();
     renderTradeList();
   }
 
   function calcTrade() {
-    const kg = parseFloat($("tradeKg").value) || 0;
+    const unit = $("tradeUnit").value || "kg";
+    const qty = parseFloat($("tradeQty").value) || 0;
     const rate = parseFloat($("tradeRate").value) || 0;
-    const total = Math.round(kg * rate);
+    const total = calcAmount(unit, qty, rate);
     $("tradeTotal").value = total;
     const paid = parseFloat($("tradePaid").value) || 0;
     $("tradeDue").value = Math.max(0, total - paid);
+    // একক অনুযায়ী লেবেল, স্টেপ ও সহায়ক লেখা
+    $("tradeQty").step = unit === "kg" ? "0.001" : "1";
+    $("tradeRateLabel").textContent = unit === "pcs" ? "দর (প্রতি পিস ৳)" : "দর (প্রতি কেজি ৳)";
+    $("unitHint").textContent = unit === "gm"
+      ? `${fmtNum(qty)} গ্রাম = ${fmtNum(qty / 1000)} কেজি (দর প্রতি কেজি হিসাবে)`
+      : unit === "pcs" ? "পিস আলাদা স্টকে যোগ হবে (কেজির সাথে মিশবে না)" : "";
   }
 
   function tradeFormSubmit(e) {
@@ -1191,16 +1234,18 @@
     const editId = $("tradeEditId").value;
     const date = $("tradeDate").value;
     const party = $("tradeParty").value.trim();
-    const kg = parseFloat($("tradeKg").value) || 0;
+    const unit = $("tradeUnit").value || "kg";
+    const qty = parseFloat($("tradeQty").value) || 0;
     const rate = parseFloat($("tradeRate").value) || 0;
-    const total = Math.round(kg * rate);
+    const total = calcAmount(unit, qty, rate);
+    const w = toKgPcs(unit, qty);
     const paid = parseFloat($("tradePaid").value) || 0;
     const due = Math.max(0, total - paid);
     const entry = {
       id: editId ? Number(editId) : newRecordId(),
       date, kind: tradeMode,
       chickenType: $("tradeType").value, party,
-      mode: $("tradeMode").value, kg, rate, total, paid, due,
+      mode: $("tradeMode").value, unit, qty, kg: w.kg, pcs: w.pcs, rate, total, paid, due,
       note: $("tradeNote").value.trim()
     };
     if (editId) {
@@ -1254,7 +1299,7 @@
         <div class="list-top">
           <div>
             <div class="list-title" style="color:${color}">${label} — ${escapeHtml(t.party)}</div>
-            <div class="list-sub">${t.date} • ${escapeHtml(t.chickenType)} • ${t.kg} kg × ৳${t.rate} • ${t.mode === "retail" ? "খুচরা" : "পাইকারি"}</div>
+            <div class="list-sub">${t.date} • ${escapeHtml(t.chickenType)} • ${fmtQty(t)} × ৳${t.rate}/${rateUnitLabel(t)} • ${t.mode === "retail" ? "খুচরা" : "পাইকারি"}</div>
           </div>
           <div class="list-right">
             <div class="list-amount" style="color:${color}">${money(t.total)}</div>
@@ -1295,7 +1340,8 @@
         $("tradeType").value = t.chickenType;
         $("tradeParty").value = t.party;
         $("tradeMode").value = t.mode;
-        $("tradeKg").value = t.kg;
+        $("tradeUnit").value = unitOf(t);
+        $("tradeQty").value = qtyOf(t);
         $("tradeRate").value = t.rate;
         $("tradePaid").value = t.paid;
         $("tradeNote").value = t.note || "";
@@ -1636,7 +1682,16 @@
                   <option value="লেয়ার">লেয়ার</option>
                 </select>
               </div>
-              <div style="flex:1"><label class="field-label">পরিমাণ (কেজি)</label><input class="input" type="number" step="0.1" min="0" id="lossKg" placeholder="যেমন: 5" required></div>
+              <div style="flex:1"><label class="field-label">পরিমাণ</label>
+                <div style="display:flex;gap:6px;">
+                  <input class="input" type="number" step="any" min="0" id="lossQty" placeholder="যেমন: 5" required style="flex:1;min-width:0;">
+                  <select class="input" id="lossUnit" aria-label="একক" style="flex:none;width:88px;">
+                    <option value="kg" selected>কেজি</option>
+                    <option value="gm">গ্রাম</option>
+                    <option value="pcs">পিস</option>
+                  </select>
+                </div>
+              </div>
             </div>
             <div class="input-row">
               <div style="flex:1"><label class="field-label">আনুমানিক লস (৳)</label><input class="input" type="number" step="1" min="0" id="lossAmount" placeholder="যেমন: 900" required></div>
@@ -1750,15 +1805,17 @@
 
   function lossFormSubmit(e) {
     e.preventDefault();
-    const kg = parseFloat($("lossKg").value) || 0;
+    const unit = $("lossUnit").value || "kg";
+    const qty = parseFloat($("lossQty").value) || 0;
     const amt = parseFloat($("lossAmount").value) || 0;
-    if (kg <= 0 || amt <= 0) return toast("সঠিক পরিমাণ ও লস লিখুন");
+    if (qty <= 0 || amt <= 0) return toast("সঠিক পরিমাণ ও লস লিখুন");
+    const w = toKgPcs(unit, qty);
     losses.unshift({
       id: newRecordId(),
       date: $("lossDate").value,
       type: $("lossType").value,
       chickenType: $("lossChickenType").value,
-      kg, estimatedLoss: amt,
+      unit, qty, kg: w.kg, pcs: w.pcs, estimatedLoss: amt,
       note: $("lossNote").value.trim()
     });
     $("lossForm").reset();
@@ -1783,7 +1840,7 @@
         <div class="list-top">
           <div>
             <div class="list-title" style="color:var(--danger)">${typeLabel}</div>
-            <div class="list-sub">${l.date} • ${escapeHtml(l.chickenType)} • ${l.kg} kg</div>
+            <div class="list-sub">${l.date} • ${escapeHtml(l.chickenType)} • ${fmtQty(l)}</div>
             ${l.note ? `<div class="list-sub">📝 ${escapeHtml(l.note)}</div>` : ""}
           </div>
           <div class="list-right">
@@ -2055,9 +2112,12 @@
     const lossTotal = rangeLosses.reduce((s, l) => s + l.estimatedLoss, 0);
     const net = sellTotal - buyTotal - expTotal - lossTotal;
     const share = net / 2;
-    const buyKg = rangeBuys.reduce((s, t) => s + t.kg, 0);
-    const sellKg = rangeSells.reduce((s, t) => s + t.kg, 0);
-    const lossKg = rangeLosses.reduce((s, l) => s + l.kg, 0);
+    const buyKg = rangeBuys.reduce((s, t) => s + kgOf(t), 0);
+    const sellKg = rangeSells.reduce((s, t) => s + kgOf(t), 0);
+    const lossKg = rangeLosses.reduce((s, l) => s + kgOf(l), 0);
+    const buyPcs = rangeBuys.reduce((s, t) => s + pcsOf(t), 0);
+    const sellPcs = rangeSells.reduce((s, t) => s + pcsOf(t), 0);
+    const lossPcs = rangeLosses.reduce((s, l) => s + pcsOf(l), 0);
 
     $("reportOutput").innerHTML = `
       <div class="profit-banner ${net < 0 ? "loss" : ""}" style="margin-top:14px;">
@@ -2065,11 +2125,11 @@
         <div class="amount">${money(net)}</div>
       </div>
       <div class="dash-grid" style="margin-top:10px;">
-        <div class="dash-box blue"><span class="label">🛒 মোট কেনা (${buyKg.toFixed(1)} kg)</span><span class="val">${money(buyTotal)}</span></div>
-        <div class="dash-box purple"><span class="label">💵 মোট বিক্রি (${sellKg.toFixed(1)} kg)</span><span class="val">${money(sellTotal)}</span></div>
+        <div class="dash-box blue"><span class="label">🛒 মোট কেনা (${qtyTotalLabel(buyKg, buyPcs)})</span><span class="val">${money(buyTotal)}</span></div>
+        <div class="dash-box purple"><span class="label">💵 মোট বিক্রি (${qtyTotalLabel(sellKg, sellPcs)})</span><span class="val">${money(sellTotal)}</span></div>
         <div class="dash-box red"><span class="label">🚛 মোট খরচ</span><span class="val">${money(expTotal)}</span></div>
-        <div class="dash-box red"><span class="label">🐔 মৃত্যু/ঘাটতি (${lossKg.toFixed(1)} kg)</span><span class="val">${money(lossTotal)}</span></div>
-        <div class="dash-box green"><span class="label">⚖️ নিট স্টক</span><span class="val">${(buyKg - sellKg - lossKg).toFixed(1)} kg</span></div>
+        <div class="dash-box red"><span class="label">🐔 মৃত্যু/ঘাটতি (${qtyTotalLabel(lossKg, lossPcs)})</span><span class="val">${money(lossTotal)}</span></div>
+        <div class="dash-box green"><span class="label">⚖️ নিট স্টক</span><span class="val">${qtyTotalLabel(buyKg - sellKg - lossKg, buyPcs - sellPcs - lossPcs)}</span></div>
       </div>
       <div class="partner-split">
         <div class="partner-box"><div class="pname">${escapeHtml(settings.partner1)}</div><div class="pval">${money(share)}</div></div>
@@ -2080,8 +2140,9 @@
     const typeMap = {};
     rangeSells.forEach(t => {
       const k = t.chickenType || "অন্যান্য";
-      if (!typeMap[k]) typeMap[k] = { kg: 0, amount: 0, count: 0 };
-      typeMap[k].kg += t.kg;
+      if (!typeMap[k]) typeMap[k] = { kg: 0, pcs: 0, amount: 0, count: 0 };
+      typeMap[k].kg += kgOf(t);
+      typeMap[k].pcs += pcsOf(t);
       typeMap[k].amount += t.total;
       typeMap[k].count++;
     });
@@ -2097,7 +2158,7 @@
         div.innerHTML = `
           <div>
             <div class="ctype-name">${escapeHtml(type)}</div>
-            <div class="ctype-meta">${d.count} টি লেনদেন • ${d.kg.toFixed(1)} kg</div>
+            <div class="ctype-meta">${d.count} টি লেনদেন • ${qtyTotalLabel(d.kg, d.pcs)}</div>
           </div>
           <div class="ctype-val">${money(d.amount)}</div>
         `;
@@ -2298,21 +2359,23 @@
   }
 
   function exportCsv() {
-    const rows = [["তারিখ","ধরন","পক্ষ/কাস্টমার","মুরগির ধরন","কেজি","দর","মোট","জমা","বাকি","নোট"]];
+    const COLS = 12;
+    const pad = r => r.concat(Array(Math.max(0, COLS - r.length)).fill(""));
+    const rows = [pad(["তারিখ","ধরন","পক্ষ/কাস্টমার","মুরগির ধরন","পরিমাণ","একক","দর","দরের একক","মোট","জমা","বাকি","নোট"])];
     trades.slice().reverse().forEach(t => {
-      rows.push([t.date, t.kind === "buy" ? "কেনা" : "বিক্রি", t.party, t.chickenType, t.kg, t.rate, t.total, t.paid, t.due, t.note || ""]);
+      rows.push(pad([t.date, t.kind === "buy" ? "কেনা" : "বিক্রি", t.party, t.chickenType, qtyOf(t), UNIT_LABEL[unitOf(t)], t.rate, rateUnitLabel(t) === "পিস" ? "প্রতি পিস" : "প্রতি কেজি", t.total, t.paid, t.due, t.note || ""]));
     });
-    rows.push(["","","","","","","","","",""]);
-    rows.push(["খরচের হিসাব","","","","","","","","",""]);
-    rows.push(["তারিখ","ধরন","পরিমাণ","নোট","","","","","",""]);
+    rows.push(pad([]));
+    rows.push(pad(["খরচের হিসাব"]));
+    rows.push(pad(["তারিখ","ধরন","পরিমাণ","নোট"]));
     expenses.slice().reverse().forEach(e => {
-      rows.push([e.date, e.category, e.amount, e.note || "", "", "", "", "", "", ""]);
+      rows.push(pad([e.date, e.category, e.amount, e.note || ""]));
     });
-    rows.push(["","","","","","","","","",""]);
-    rows.push(["মৃত্যু/ঘাটতি","","","","","","","","",""]);
-    rows.push(["তারিখ","ধরন","মুরগির ধরন","কেজি","লস","নোট","","","",""]);
+    rows.push(pad([]));
+    rows.push(pad(["মৃত্যু/ঘাটতি"]));
+    rows.push(pad(["তারিখ","ধরন","মুরগির ধরন","পরিমাণ","একক","লস","নোট"]));
     losses.slice().reverse().forEach(l => {
-      rows.push([l.date, l.type === "mortality" ? "মৃত" : "ঘাটতি", l.chickenType, l.kg, l.estimatedLoss, l.note || "", "", "", "", ""]);
+      rows.push(pad([l.date, l.type === "mortality" ? "মৃত" : "ঘাটতি", l.chickenType, qtyOf(l), UNIT_LABEL[unitOf(l)], l.estimatedLoss, l.note || ""]));
     });
     const csv = "\uFEFF" + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
